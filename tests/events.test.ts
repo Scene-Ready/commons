@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   HEADER,
+  TEST_ORG_ID,
   cursorAt,
   isEventType,
   newEventId,
@@ -102,6 +103,17 @@ function errorsOf(value: unknown): string[] {
 describe('validateEvent', () => {
   it('accepts a well-formed event', () => {
     expect(validateEvent(event()).ok).toBe(true);
+  });
+
+  it("accepts the Hub's test delivery, which belongs to no organization", () => {
+    expect(TEST_ORG_ID).toBe('_test');
+    const tested = event({
+      type: 'events.subscription.tested.v1',
+      source: 'events',
+      orgid: TEST_ORG_ID,
+      subject: 'sr:events:subscription:sub_1',
+    });
+    expect(validateEvent(tested)).toEqual({ ok: true, event: tested });
   });
 
   it('reports every problem at once', () => {

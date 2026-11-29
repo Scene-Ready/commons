@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.11.0 — 2026-11-29
+
+- `events`: `TEST_ORG_ID` (`'_test'`), the reserved `orgid` of an event that belongs to no organization. Only the Hub's `events.subscription.tested.v1` test delivery uses it; `validateEvent` accepts it, and subscribers never look it up.
+- Event standard: subscribers answer 2xx to a well-formed, verified event whose type they don't handle, so a new type or a test delivery is never retried or counted as a failure.
+
 ## 0.10.0 — 2026-11-27
 
 - `oidc`: `clientCredentialsToken`'s `audience` is optional. `clientCredentialsToken({ scopes })` sends no `resource`, so auth issues the opaque token its own app-to-app routes (such as `GET /api/oidc/m2m/organizations/:id/entitlements`) take; they refuse the resource-bound JWT. It is kept per scopes, apart from any audience's. `clientCredentialsToken({ audience, scopes })` is unchanged.

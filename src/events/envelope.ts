@@ -17,7 +17,7 @@ export interface EventEnvelope<Data extends Record<string, unknown> = Record<str
   source: string;
   /** When the change happened, RFC 3339 in UTC. */
   time: string;
-  /** The auth organization the event belongs to. */
+  /** The auth organization the event belongs to, or `TEST_ORG_ID` for the Hub's test delivery. */
   orgid: string;
   /** The cross-app reference of the record that changed. */
   subject: string;
@@ -26,6 +26,13 @@ export interface EventEnvelope<Data extends Record<string, unknown> = Record<str
   /** Small, non-sensitive hints only, such as a new status. Never personal data. */
   data?: Data;
 }
+
+/**
+ * The `orgid` of an event that belongs to no organization. No auth
+ * organization can have it, and only the Hub's `events.subscription.tested.v1`
+ * uses it. Subscribers never look it up.
+ */
+export const TEST_ORG_ID = '_test';
 
 /** What a publisher supplies; the events Worker fills in `specversion` and `source`. */
 export type EventDraft<Data extends Record<string, unknown> = Record<string, unknown>> = Omit<

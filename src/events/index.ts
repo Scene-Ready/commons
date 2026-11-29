@@ -5,6 +5,7 @@
 export {
   isEventType,
   MAX_DATA_BYTES,
+  TEST_ORG_ID,
   validateEvent,
   type EventDraft,
   type EventEnvelope,
