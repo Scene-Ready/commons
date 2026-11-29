@@ -26,10 +26,14 @@ CloudEvents 1.0 attribute names, plus `orgid` and `actor`. Types and validation 
 | `type`    | `<source>.<record_type>.<past-tense verb>.v<major>`, owned by its source app                      |
 | `source`  | The publisher's app key, set by the Hub from the caller's binding                                 |
 | `time`    | When the change happened, RFC 3339 UTC                                                            |
-| `orgid`   | The auth organization; every event belongs to exactly one                                         |
+| `orgid`   | The auth organization; every event belongs to exactly one, except a test delivery (below)         |
 | `subject` | The reference of the record that changed, which the source app owns                               |
 | `actor`   | The acting user who caused it, when there is one                                                  |
 | `data`    | Small, non-sensitive hints only (at most 2 KB). Never personal data or a whole record             |
+
+### Test deliveries
+
+`orgid` `_test` (`TEST_ORG_ID`) is reserved: it means the event belongs to no organization. No auth organization can have it, and only the Hub's `events.subscription.tested.v1` uses it, to test a subscription's endpoint. `validateEvent` accepts it. Subscribers never look it up, and answer it like any other type they don't handle.
 
 ## Semantics
 
@@ -95,6 +99,7 @@ Subscribers:
 
 - Answer within 10 seconds; do slow work after responding.
 - Answer 2xx for an event you've already processed, deduping on `id`. Don't answer a duplicate with 409.
+- Answer 2xx for a well-formed, verified event whose type you don't handle, such as a type added after you or the Hub's test delivery. Ignore it; don't answer 4xx, so it is neither retried nor counted as a failure.
 - Don't rely on order. Later attempts reorder deliveries, and an event can arrive hours after a newer one on the same subject. Never apply `data` as a change to your copy; dedupe, then refetch the record from its owner.
 - Recover with Catch-up after a delivery fails, after an outage, or after your subscription is re-enabled: catch up from `cursorAt(<a time you know you were healthy>)` and dedupe on `id`. Event ids aren't contiguous, so the last id you received can sit past a gap.
 
