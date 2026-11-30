@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE: commons analytics client</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1c1f23; --mute:#5c6470; --line:#d9dce1; --accent:#b4321e; --ok:#1d6b3a; --warn:#8a5a00; --code:#f0f1f3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#15171a; --card:#1e2125; --ink:#e8eaed; --mute:#9aa3ad; --line:#353a40; --accent:#ef7a62; --ok:#6fcf97; --warn:#f2c46d; --code:#262a2f; } }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--ink) }
+  header, main { max-width:1200px; margin:0 auto; padding:16px }
+  h1 { font-size:20px; margin:8px 0 } h2 { font-size:16px; margin:0 0 8px } h3 { font-size:14px; margin:12px 0 4px }
+  .banner { background:var(--accent); color:#fff; padding:6px 16px; font-weight:600; text-align:center }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; margin-bottom:14px }
+  .grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap:14px }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr } }
+  button, select, input[type=text] { font:inherit; min-height:36px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); padding:4px 10px }
+  button { cursor:pointer } button:hover { border-color:var(--accent) }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0 }
+  label { display:inline-flex; gap:6px; align-items:center }
+  pre, code { font:12.5px/1.4 ui-monospace, Menlo, monospace; background:var(--code); border-radius:6px }
+  code { padding:1px 4px } pre { padding:10px; overflow:auto; margin:6px 0 }
+  .log { max-height:520px; overflow:auto }
+  .entry { border-left:4px solid var(--line); padding:4px 8px; margin:6px 0 }
+  .entry.sent { border-color:var(--ok) } .entry.dropped { border-color:var(--warn) } .entry.note { border-color:var(--mute) }
+  .tag { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.03em }
+  .sent .tag { color:var(--ok) } .dropped .tag { color:var(--warn) } .note .tag { color:var(--mute) }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px } .tabs button[aria-selected=true] { background:var(--accent); color:#fff; border-color:var(--accent) }
+  .mute { color:var(--mute) } table { border-collapse:collapse; width:100% } td, th { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; font-size:13.5px }
+  ol.steps li { margin:4px 0 }
+</style>
+</head>
+<body>
+<div class="banner">PROTOTYPE, throwaway (Scene-Ready/home#45). Nothing here is sent anywhere.</div>
+<header>
+  <h1>What should <code>@scene-ready/commons/analytics</code> export?</h1>
+  <p><strong>The question.</strong> Seven apps and two static sites will send Analytics events to one PostHog project. Each surface starts the shared client differently: public pages count cookieless, anonymous page views; signed-in apps say who the person is (auth user id) and which Organization they're working in, and record a few key actions; a Worker records an action that has no person behind it. Does one small API cover all of them, and does it behave right when the browser says Do Not Track, when the build has no key, when the person follows to another Organization, or when a URL holds a record id?</p>
+  <p class="mute">Pick a surface, press the buttons, and watch the right-hand side: the client's state, then every request it <em>would</em> send, already scrubbed. The <strong>API</strong> tab shows the exports being proposed. The <strong>Walkthroughs</strong> tab drives the hard cases for you.</p>
+</header>
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true" data-tab="play">Play</button>
+    <button role="tab" aria-selected="false" data-tab="walk">Walkthroughs</button>
+    <button role="tab" aria-selected="false" data-tab="api">API</button>
+    <button role="tab" aria-selected="false" data-tab="apps">Per app</button>
+    <button role="tab" aria-selected="false" data-tab="open">Open questions</button>
+  </div>
+
+  <section id="tab-play" class="grid">
+    <div>
+      <div class="card">
+        <h2>1. The app and the browser</h2>
+        <div class="row"><label>App <select id="app"></select></label></div>
+        <div class="row"><label><input type="checkbox" id="key" checked> Prod build (key present)</label></div>
+        <div class="row"><label><input type="checkbox" id="dnt"> Do Not Track</label><label><input type="checkbox" id="gpc"> Global Privacy Control</label></div>
+        <div class="row"><label>Consent slot (home#39 decides) <select id="consent">
+          <option value="identified">identified: the most allowed</option>
+          <option value="anonymous">anonymous: page views only</option>
+          <option value="none">none: nothing at all</option>
+        </select></label></div>
+        <div class="row"><button id="start">Start the client</button> <span class="mute" id="startHint"></span></div>
+      </div>
+      <div class="card">
+        <h2>2. What happens</h2>
+        <div class="row"><label>Open page <input type="text" id="url" size="34"></label><button id="page">Page view</button></div>
+        <div id="signedIn">
+          <div class="row"><button id="signin">Signs in as user <code>usr_8Kd2</code> in Org <code>org_A</code></button></div>
+          <div class="row"><button id="follow">Org follow to <code>org_B</code></button><button id="noorg">No Active Org</button></div>
+          <div class="row"><label>Key action <select id="action"></select></label><select id="prop"></select><button id="capture">Capture</button></div>
+          <div class="row"><button id="bad">Capture with a free-text property</button><button id="other">Capture another app's action</button></div>
+          <div class="row"><button id="signout">Signs out</button></div>
+        </div>
+        <div id="workerBox">
+          <div class="row"><button id="alert">Pre-alert email arrives for <code>org_A</code> (Worker)</button></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="card"><h2>Client state</h2><pre id="state"></pre></div>
+      <div class="card"><h2>Would send <button id="clear" style="float:right">Clear</button></h2><div id="log" class="log"></div></div>
+    </div>
+  </section>
+
+  <section id="tab-walk" hidden>
+    <div class="card">
+      <div class="tabs" id="walkTabs"></div>
+      <p id="walkIntro"></p>
+      <ol class="steps" id="walkSteps"></ol>
+      <div class="row"><button id="walkRun">Run it, then look at Play</button></div>
+    </div>
+  </section>
+
+  <section id="tab-api" hidden>
+    <div class="card">
+      <h2>Proposed exports</h2>
+      <p class="mute">Two entry points, as commons does for <code>qr</code> and <code>qr/react</code>: the browser client, and a Worker one that never imports <code>posthog-js</code>. Following the commons rule (no configuration), nothing reads an env var: the app passes its key, and only the prod build has one.</p>
+<pre>// ── @scene-ready/commons/analytics  (browsers) ───────────────────────────
+export type AppId = 'portal' | 'platform' | 'quarters' | 'scenario-prep'
+                  | 'rigprep' | 'homepage' | 'learn';
+
+/** The one path the forwarder serves on every host (home#41, home#42). */
+export const ANALYTICS_INGEST_PATH = '/ingest/';
+
+interface CommonOptions {
+  app: AppId;                    // sent as `app` on every Analytics event
+  key: string | undefined;       // the project key; undefined = off (dev, local)
+  /** Turns a pathname into what may be sent: tokens and record ids replaced.
+   *  Required: commons can't know an app's routes. */
+  pathTemplate(pathname: string): string;
+  keptQuery?: readonly string[]; // query params a sent URL keeps; default none
+  debug?: boolean;               // logs what would be sent; with no key, a dry run
+}
+
+/** Public pages: cookieless, anonymous, page views only (rigprep ADR-0051). */
+export function startPublicAnalytics(o: CommonOptions): PublicAnalytics;
+interface PublicAnalytics {
+  pageview(url: string, extra?: { embed_host?: string }): void;
+}
+
+/** Signed-in apps: identified by auth user id, grouped by Organization. */
+export function startSignedInAnalytics(o: CommonOptions & {
+  /** home#39's slot. Returns the most this person allows. Default: 'identified'. */
+  consent?: () => 'identified' | 'anonymous' | 'none';
+}): SignedInAnalytics;
+interface SignedInAnalytics extends PublicAnalytics {
+  /** After sign-in, and on every page load: the commons Identity's subject. */
+  identify(subject: string): void;
+  /** The Active Org's id; again on Org follow; null when there is none. */
+  setOrganization(organizationId: string | null): void;
+  /** One of the key actions in ANALYTICS_EVENTS, for this client's app. */
+  capture&lt;N extends BrowserEventName&gt;(name: N, props?: EventProps&lt;N&gt;): void;
+  /** On sign-out: forget the person and the group. */
+  reset(): void;
+}
+
+/** The catalog from home#40: name → app, where captured, allowed properties. */
+export const ANALYTICS_EVENTS: {
+  'document generated': { app: 'scenario-prep'; in: 'browser'; props: { document_type: string } };
+  'alert received':     { app: 'quarters';      in: 'worker';  props: {} };
+  // …every row of home#40
+};
+
+/** The scrubbing every client runs as PostHog's before_send. Exported for tests. */
+export function scrubEvent(e: AnalyticsEvent, o: Pick&lt;CommonOptions,'pathTemplate'|'keptQuery'&gt;): AnalyticsEvent | null;
+
+// ── @scene-ready/commons/analytics/worker  (Workers; no posthog-js) ──────
+/** An action with no person behind it: group `organization` only, no person
+ *  profile. Posts straight to PostHog (not /ingest/). Resolves, never throws. */
+export function captureForOrganization(o: {
+  app: AppId; key: string | undefined; host?: string; // default us.i.posthog.com
+  organizationId: string;
+  name: WorkerEventName; props?: EventProps&lt;WorkerEventName&gt;;
+  fetch?: typeof fetch;
+}): Promise&lt;'sent' | 'off' | 'failed'&gt;;</pre>
+      <h3>What each surface does with PostHog's settings</h3>
+      <table>
+        <tr><th></th><th>Public</th><th>Signed in</th></tr>
+        <tr><td>Storage</td><td><code>cookieless_mode: 'always'</code>, <code>persistence: 'memory'</code></td><td><code>persistence: 'memory'</code>; no cookie, identified again on every page load</td></tr>
+        <tr><td>Person</td><td><code>person_profiles: 'never'</code></td><td><code>'identified_only'</code>; properties set by auth only, so <code>$set</code> is scrubbed here too</td></tr>
+        <tr><td>Group</td><td>none</td><td><code>organization</code>, by id only</td></tr>
+        <tr><td>Calls</td><td><code>pageview</code></td><td><code>pageview</code>, <code>identify</code>, <code>setOrganization</code>, <code>capture</code>, <code>reset</code></td></tr>
+        <tr><td>Both</td><td colspan="2">Off without a key, or with DNT or GPC. Autocapture, replay, surveys, flags and page-leave off. <code>api_host: '/ingest/'</code>. <code>app</code> registered as a super property. Loaded on idle.</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-apps" hidden>
+    <div class="card">
+      <h2>How each app starts it</h2>
+      <table id="appsTable"></table>
+    </div>
+  </section>
+
+  <section id="tab-open" hidden>
+    <div class="card">
+      <h2>What to react to</h2>
+      <ol>
+        <li><strong>Two start functions, or one with a <code>surface</code> option?</strong> Two keeps <code>identify</code> and <code>capture</code> off the public type, so a public page can't call them. RigPrep needs both in one SPA (public pages and signed-in Canvas): it would start public, then switch on sign-in. Is that a third call (<code>upgrade</code>), or does RigPrep reload?</li>
+        <li><strong><code>pathTemplate</code> is required.</strong> Signed-in URLs hold record ids (<code>/orgs/&lt;slug&gt;/staff/&lt;id&gt;</code>) and home#40 forbids them. Each app passes its router's route id. Is the Org slug in a path a leak too, or fine since it's grouped by id anyway? The stub replaces it.</li>
+        <li><strong>The event catalog lives in commons.</strong> Typed names and property names catch typos and an app sending another app's action. Cost: adding an action is a commons release first. Or each app keeps its own list, unchecked?</li>
+        <li><strong>The consent slot returns a level</strong> (<code>identified</code> / <code>anonymous</code> / <code>none</code>) rather than a yes/no, so home#39 can choose "fall back to cookieless page views" without an API change.</li>
+        <li><strong>Identified without a cookie.</strong> Signed-in clients keep PostHog in memory and call <code>identify</code> on every load, so even signed in nothing is stored in the browser. A page view before <code>identify</code> is anonymous; the stub holds page views until identified. Is "hold until identified" right, or should they go anonymously?</li>
+        <li><strong>The static sites</strong> (Hugo homepage, learn) have no bundler that imports from npm the way the apps do. Hugo's <code>js.Build</code> can; or commons ships a prebuilt script. The portal has the same question: <code>script-src 'self'</code> means it bundles posthog-js into its own <code>portal.js</code>.</li>
+        <li><strong>Key naming:</strong> each app keeps its bundler's prefix (<code>VITE_POSTHOG_KEY</code>, the portal's <code>POSTHOG_KEY</code> var rendered into the page), since commons reads none. Workers that capture (Quarters) use <code>POSTHOG_KEY</code>, as auth#242 does.</li>
+        <li><strong>Platform's app id:</strong> <code>platform</code> here is a guess; is it auth's product slug? Should <code>app</code> always be the auth product slug, so the portal's <code>product opened</code> property and <code>app</code> share one vocabulary?</li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ========================================================================
+ * The portable part: a stub of @scene-ready/commons/analytics.
+ * Pure: no DOM. The "browser" and the network are passed in, so the page
+ * can play them. `transport(request)` stands for posthog-js sending.
+ * ====================================================================== */
+const Analytics = (() => {
+  const INGEST = '/ingest/';
+  const DIRECT_HOST = 'https://us.i.posthog.com';
+
+  const EVENTS = {
+    'exercise created':   { app: 'scenario-prep', in: 'browser', props: { exercise_type: ['ttx', 'drill', 'fse', 'fe'] } },
+    'document generated': { app: 'scenario-prep', in: 'browser', props: { document_type: ['sitman', 'explan', 'aar', 'msel'] }, activation: true },
+    'exercise conducted': { app: 'scenario-prep', in: 'browser', props: {} },
+    'staff added':        { app: 'platform', in: 'browser', props: {} },
+    'staff invited':      { app: 'platform', in: 'browser', props: {} },
+    'schedule published': { app: 'platform', in: 'browser', props: {}, activation: true },
+    'alert received':     { app: 'quarters', in: 'worker',  props: {}, activation: true },
+    'device paired':      { app: 'quarters', in: 'browser', props: {} },
+    'project created':    { app: 'rigprep',  in: 'browser', props: {}, activation: true },
+    'share link created': { app: 'rigprep',  in: 'browser', props: {} },
+    'product opened':     { app: 'portal',   in: 'browser', props: { product: ['rigprep', 'quarters', 'scenario-prep', 'platform'] } },
+  };
+
+  const DROPPED = new Set(['title', '$title', '$set', '$set_once', 'gclid', 'fbclid', 'msclkid']);
+  const DROPPED_PREFIXES = ['utm_', '$initial_', '$session_entry_'];
+
+  function declinedByBrowser(browser) { return browser.doNotTrack || browser.gpc; }
+
+  function scrubUrl(href, o) {
+    let u; try { u = new URL(href); } catch { return null; }
+    const kept = new URLSearchParams();
+    for (const [k, v] of u.searchParams) if ((o.keptQuery || []).includes(k)) kept.append(k, v);
+    const q = kept.toString();
+    return u.origin + o.pathTemplate(u.pathname) + (q ? '?' + q : '');
+  }
+
+  function scrubEvent(e, o) {
+    const url = scrubUrl(e.properties.$current_url, o);
+    if (url === null) return null;
+    const p = {};
+    for (const [k, v] of Object.entries(e.properties)) {
+      if (DROPPED.has(k) || DROPPED_PREFIXES.some((x) => k.startsWith(x))) continue;
+      p[k] = v;
+    }
+    p.$current_url = url; p.$pathname = new URL(url).pathname;
+    const out = { ...e, properties: p }; delete out.$set; delete out.$set_once;
+    return out;
+  }
+
+  function validate(app, name, props, where) {
+    const def = EVENTS[name];
+    if (!def) return `"${name}" isn't in the catalog`;
+    if (def.app !== app) return `"${name}" belongs to ${def.app}, not ${app}`;
+    if (def.in !== where) return `"${name}" is captured in the ${def.in}, not the ${where}`;
+    for (const [k, v] of Object.entries(props || {})) {
+      if (!def.props[k]) return `property "${k}" isn't allowed on "${name}"`;
+      if (!def.props[k].includes(v)) return `"${v}" isn't one of ${k}'s values`;
+    }
+    return null;
+  }
+
+  // One client per page load. surface: 'public' | 'signed-in'.
+  function start(surface, o, browser, transport, debugLog) {
+    const state = {
+      surface, app: o.app, status: 'off', reason: '', level: null,
+      distinct_id: null, person: null, organization: null, held: [],
+    };
+    const note = (msg) => debugLog({ kind: 'note', msg });
+    const drop = (msg) => debugLog({ kind: 'dropped', msg });
+
+    if (!o.key) state.reason = 'no key: dev or local build';
+    else if (declinedByBrowser(browser)) state.reason = 'browser sent Do Not Track or Global Privacy Control';
+    else {
+      state.level = surface === 'public' ? 'anonymous' : (o.consent ? o.consent() : 'identified');
+      if (state.level === 'none') state.reason = 'consent slot said none';
+      else { state.status = 'on'; state.distinct_id = 'anon_' + Math.random().toString(36).slice(2, 7) + ' (in memory)'; }
+    }
+    if (state.status === 'off') note(`Client off: ${state.reason}. posthog-js is never loaded.`);
+    else note(`Client on: ${surface}, ${state.level}. posthog-js loads when the browser is idle; api_host ${INGEST}.`);
+
+    const identified = () => state.level === 'identified';
+
+    function send(event, properties) {
+      const base = { event, distinct_id: state.distinct_id, properties: { app: o.app, ...properties } };
+      if (identified() && state.organization) base.properties.$groups = { organization: state.organization };
+      if (surface === 'public' || !identified()) base.properties.$process_person_profile = false;
+      const out = scrubEvent(base, o);
+      if (!out) return drop(`${event}: URL couldn't be parsed, dropped whole`);
+      transport({ url: INGEST + 'i/v0/e/', body: out });
+    }
+
+    const client = {
+      state,
+      pageview(url, extra) {
+        if (state.status !== 'on') return drop(`page view: client is off (${state.reason})`);
+        if (surface === 'signed-in' && identified() && !state.person) {
+          state.held = [{ url, extra }];
+          return note('page view held until identify (only the latest is kept)');
+        }
+        send('$pageview', { $current_url: url, $title: 'Page title can hold a record name', utm_source: 'x', ...(extra || {}) });
+      },
+    };
+    if (surface === 'public') return client;
+
+    Object.assign(client, {
+      identify(subject) {
+        if (state.status !== 'on') return drop(`identify: client is off (${state.reason})`);
+        if (!identified()) return drop('identify: consent level is anonymous, so no person');
+        const anon = state.distinct_id; state.distinct_id = subject; state.person = subject;
+        transport({ url: INGEST + 'i/v0/e/', body: { event: '$identify', distinct_id: subject, properties: { app: o.app, $anon_distinct_id: anon } } });
+        note('No $set: auth sets email and name server-side.');
+        for (const h of state.held.splice(0)) client.pageview(h.url, h.extra);
+      },
+      setOrganization(id) {
+        if (state.status !== 'on' || !identified()) return drop(`group: ${state.status !== 'on' ? 'client is off' : 'anonymous level has no group'}`);
+        if (id === state.organization) return note('same Organization: nothing sent');
+        state.organization = id;
+        if (id === null) return note('no Active Org: later Analytics events carry no group');
+        transport({ url: INGEST + 'i/v0/e/', body: { event: '$groupidentify', distinct_id: state.distinct_id, properties: { app: o.app, $group_type: 'organization', $group_key: id } } });
+        note('Id only: auth sets the group\'s properties.');
+      },
+      capture(name, props) {
+        if (state.status !== 'on') return drop(`${name}: client is off (${state.reason})`);
+        if (!identified()) return drop(`${name}: consent level is anonymous, key actions need identified`);
+        const bad = validate(o.app, name, props, 'browser');
+        if (bad) return drop(`${name}: ${bad}. A type error at build time; dropped at run time.`);
+        send(name, { $current_url: browser.href, ...(props || {}) });
+      },
+      reset() {
+        state.person = null; state.organization = null; state.held = [];
+        state.distinct_id = state.status === 'on' ? 'anon_' + Math.random().toString(36).slice(2, 7) + ' (in memory)' : null;
+        note('reset: person and group forgotten, new anonymous id');
+      },
+    });
+    return client;
+  }
+
+  // Worker entry: no posthog-js, no browser, no DNT (no person behind it).
+  function captureForOrganization(o, transport, debugLog) {
+    if (!o.key) { debugLog({ kind: 'dropped', msg: `${o.name}: no key in this Worker (dev or local)` }); return 'off'; }
+    const bad = validate(o.app, o.name, o.props, 'worker');
+    if (bad) { debugLog({ kind: 'dropped', msg: bad }); return 'off'; }
+    transport({ url: (o.host || DIRECT_HOST) + '/i/v0/e/', body: {
+      api_key: 'phc_…', event: o.name, distinct_id: 'organization:' + o.organizationId,
+      properties: { app: o.app, $groups: { organization: o.organizationId }, $process_person_profile: false, ...(o.props || {}) },
+    } });
+    return 'sent';
+  }
+
+  return { EVENTS, INGEST, scrubEvent, startPublic: (o, b, t, l) => start('public', o, b, t, l), startSignedIn: (o, b, t, l) => start('signed-in', o, b, t, l), captureForOrganization };
+})();
+
+/* ========================================================================
+ * Per-app setup as each app would pass it. pathTemplate is the app's job.
+ * ====================================================================== */
+const ID = /^(?=.*\d)[A-Za-z0-9_-]{6,}$/;
+const APPS = {
+  homepage: { label: 'Homepage (sceneready.tech, Hugo)', surface: 'public', host: 'https://sceneready.tech', path: '/pricing?utm_source=newsletter', keptQuery: [],
+    pathTemplate: (p) => p, how: 'Hugo js.Build bundle or a prebuilt script: startPublicAnalytics on load, pageview once.' },
+  learn: { label: 'Learn (learn.sceneready.tech)', surface: 'public', host: 'https://learn.sceneready.tech', path: '/rope/anchors', keptQuery: [],
+    pathTemplate: (p) => p, how: 'Same as the homepage.' },
+  'rigprep-public': { app: 'rigprep', label: 'RigPrep, signed out (Share link, Embed, help)', surface: 'public', host: 'https://rig.sceneready.app', path: '/s/Xk29fLq0aZ?via=qr', keptQuery: ['via', 'theme', 'example'],
+    pathTemplate: (p) => p.replace(/^\/s\/[^/]+.*/i, '/s/:token').replace(/^\/e\/(?!example\/)[^/]+.*/i, '/e/:token'), how: 'Today\'s src/lib/analytics.ts, moved to commons; RigPrep keeps its path rules.' },
+  'rigprep-signed-in': { app: 'rigprep', label: 'RigPrep, signed in', surface: 'signed-in', host: 'https://rig.sceneready.app', path: '/app/projects/prj_83kd92ls', keptQuery: [],
+    pathTemplate: (p) => p.split('/').map((s) => ID.test(s) ? ':id' : s).join('/'), how: 'Switches from the public client at sign-in (open question 1).' },
+  portal: { label: 'Portal (sceneready.app)', surface: 'signed-in', host: 'https://sceneready.app', path: '/', keptQuery: [],
+    pathTemplate: (p) => p, how: 'Bundled into public/assets/portal.js (CSP script-src self). Server renders the subject and Active Org id as data attributes; portal.js calls identify and setOrganization on every page.' },
+  platform: { label: 'Platform (scene-ready-app)', surface: 'signed-in', host: 'https://platform.sceneready.app', path: '/orgs/station-12/staff/stf_9a8b7c6d', keptQuery: [],
+    pathTemplate: (p) => p.replace(/^\/orgs\/[^/]+/, '/orgs/$orgSlug').split('/').map((s) => ID.test(s) ? ':id' : s).join('/'), how: 'In the _protected shell: identify from the session, setOrganization from session.activeOrg and from OrgFollow. Prerendered public pages use startPublicAnalytics.' },
+  'scenario-prep': { label: 'ScenarioPrep', surface: 'signed-in', host: 'https://scenario.sceneready.app', path: '/app/exercises/ex_51f0aa2c/documents', keptQuery: [],
+    pathTemplate: (p) => p.split('/').map((s) => ID.test(s) ? ':id' : s).join('/'), how: 'SPA root: signed-in client under /app, public client on prerendered Public pages.' },
+  quarters: { label: 'Quarters, Settings (browser)', surface: 'signed-in', host: 'https://quarters.sceneready.app', path: '/settings/devices', keptQuery: [],
+    pathTemplate: (p) => p, how: 'Settings and the approve page only. The paired dashboard sends nothing from the browser: it is a screen, not a person.' },
+  'quarters-worker': { app: 'quarters', label: 'Quarters, Worker', surface: 'worker', host: '', path: '', keptQuery: [], pathTemplate: (p) => p,
+    how: 'AlertWorkflow, after the alert row is inserted: captureForOrganization({ name: "alert received" }) with env.POSTHOG_KEY.' },
+};
+
+/* ========================================================================
+ * Throwaway page wiring.
+ * ====================================================================== */
+const $ = (id) => document.getElementById(id);
+let client = null, sent = [];
+const log = (entry) => { sent.push(entry); render(); };
+const transport = (req) => log({ kind: 'sent', req });
+
+function appOf(k) { return APPS[k].app || k; }
+function opts(k) {
+  const a = APPS[k];
+  return { app: appOf(k), key: $('key').checked ? 'phc_scene_ready' : undefined, pathTemplate: a.pathTemplate, keptQuery: a.keptQuery,
+    consent: () => $('consent').value };
+}
+function browser(k) { return { doNotTrack: $('dnt').checked, gpc: $('gpc').checked, href: APPS[k].host + APPS[k].path }; }
+
+function startClient() {
+  const k = $('app').value, a = APPS[k];
+  if (a.surface === 'worker') { client = null; log({ kind: 'note', msg: 'A Worker has no client to start: each capture is one call.' }); return render(); }
+  const fn = a.surface === 'public' ? Analytics.startPublic : Analytics.startSignedIn;
+  client = fn(opts(k), browser(k), transport, log);
+  render();
+}
+
+function render() {
+  const k = $('app').value, a = APPS[k];
+  $('signedIn').hidden = a.surface !== 'signed-in';
+  $('workerBox').hidden = a.surface !== 'worker';
+  $('url').closest('.row').hidden = a.surface === 'worker';
+  $('consent').closest('.row').hidden = a.surface !== 'signed-in';
+  $('startHint').textContent = a.surface === 'public' ? 'startPublicAnalytics(…)' : a.surface === 'signed-in' ? 'startSignedInAnalytics(…)' : '(Worker: nothing to start)';
+  $('state').textContent = client ? JSON.stringify(client.state, null, 2) : (a.surface === 'worker' ? '(no client in a Worker)' : '(not started)');
+  $('log').innerHTML = sent.slice().reverse().map((e) => {
+    if (e.kind === 'sent') return `<div class="entry sent"><span class="tag">would send</span> POST ${esc(e.req.url)}<pre>${esc(JSON.stringify(e.req.body, null, 2))}</pre></div>`;
+    return `<div class="entry ${e.kind}"><span class="tag">${e.kind === 'dropped' ? 'not sent' : 'note'}</span> ${esc(e.msg)}</div>`;
+  }).join('') || '<p class="mute">Nothing yet.</p>';
+  const names = Object.entries(Analytics.EVENTS).filter(([, d]) => d.app === appOf(k) && d.in === 'browser').map(([n]) => n);
+  if ($('action').dataset.app !== k) {
+    $('action').dataset.app = k;
+    $('action').innerHTML = names.map((n) => `<option>${n}</option>`).join('') || '<option value="">(none for this app)</option>';
+    fillProps();
+  }
+}
+function fillProps() {
+  const d = Analytics.EVENTS[$('action').value];
+  const opts = d ? Object.entries(d.props).flatMap(([p, vs]) => vs.map((v) => `<option value="${p}=${v}">${p}: ${v}</option>`)) : [];
+  $('prop').innerHTML = opts.join('') || '<option value="">(no properties)</option>';
+}
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+function selectApp(k) { $('app').value = k; $('url').value = APPS[k].host + APPS[k].path; client = null; render(); }
+
+$('app').innerHTML = Object.entries(APPS).map(([k, a]) => `<option value="${k}">${a.label}</option>`).join('');
+$('app').onchange = () => selectApp($('app').value);
+$('action').onchange = fillProps;
+$('start').onclick = startClient;
+$('clear').onclick = () => { sent = []; render(); };
+const need = (fn) => () => { if (!client) { log({ kind: 'note', msg: 'Start the client first.' }); return; } fn(); render(); };
+$('page').onclick = need(() => client.pageview($('url').value));
+$('signin').onclick = need(() => { client.identify('usr_8Kd2'); client.setOrganization('org_A'); });
+$('follow').onclick = need(() => client.setOrganization('org_B'));
+$('noorg').onclick = need(() => client.setOrganization(null));
+$('capture').onclick = need(() => { const [p, v] = ($('prop').value || '=').split('='); client.capture($('action').value, p ? { [p]: v } : undefined); });
+$('bad').onclick = need(() => client.capture($('action').value, { note: 'Smith house fire drill' }));
+$('other').onclick = need(() => client.capture(appOf($('app').value) === 'platform' ? 'project created' : 'schedule published'));
+$('signout').onclick = need(() => client.reset());
+$('alert').onclick = () => { Analytics.captureForOrganization({ app: 'quarters', key: $('key').checked ? 'phc_scene_ready' : undefined, organizationId: 'org_A', name: 'alert received' }, transport, log); render(); };
+
+document.querySelectorAll('[role=tab]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('[role=tab]').forEach((x) => x.setAttribute('aria-selected', x === b));
+  ['play', 'walk', 'api', 'apps', 'open'].forEach((t) => $('tab-' + t).hidden = t !== b.dataset.tab);
+});
+
+$('appsTable').innerHTML = '<tr><th>App</th><th>Surface</th><th>app</th><th>Path sent for an example URL</th><th>Where it starts</th></tr>' +
+  Object.entries(APPS).map(([k, a]) => `<tr><td>${esc(a.label)}</td><td>${a.surface}</td><td><code>${appOf(k)}</code></td><td>${a.path ? `<code>${esc(a.path.split('?')[0])}</code> → <code>${esc(a.pathTemplate(a.path.split('?')[0]))}</code>` : '—'}</td><td>${esc(a.how)}</td></tr>`).join('');
+
+/* Guided walkthroughs */
+const WALKS = [
+  { name: 'Platform: sign in, publish, follow', intro: 'An owner signs in to the Platform, publishes a schedule, then switches to another Organization in auth and the Platform follows. Watch the page view held until identify, the record id and slug scrubbed from the URL, and the group changing on follow.',
+    run: () => { reset('platform'); startClient(); client.pageview($('url').value); client.identify('usr_8Kd2'); client.setOrganization('org_A'); client.capture('schedule published'); client.setOrganization('org_B'); client.capture('staff invited'); },
+    steps: ['Start the signed-in client', 'Page view on a staff record (held)', 'identify usr_8Kd2 (held page view goes, with :id)', 'setOrganization org_A', 'Capture "schedule published"', 'Org follow: setOrganization org_B', 'Capture "staff invited": carries org_B'] },
+  { name: 'RigPrep Share link from a QR code', intro: 'A signed-out visitor opens a Share link from a QR code. The token never leaves; via=qr is kept; title and campaign tags are dropped. No person, no group.',
+    run: () => { reset('rigprep-public'); startClient(); client.pageview($('url').value); },
+    steps: ['Start the public client', 'Page view on /s/<token>?via=qr'] },
+  { name: 'Do Not Track in a signed-in app', intro: 'The same Platform owner, but the browser sends Global Privacy Control. Nothing loads, and every later call is a no-op: the app code doesn\'t branch.',
+    run: () => { reset('platform'); $('gpc').checked = true; startClient(); client.pageview($('url').value); client.identify('usr_8Kd2'); client.capture('schedule published'); },
+    steps: ['GPC on', 'Start: client off', 'Page view, identify, capture: all no-ops'] },
+  { name: 'Dev build', intro: 'A dev or local build has no key, so the client is off before it looks at the browser. The Worker side is off the same way.',
+    run: () => { reset('scenario-prep'); $('key').checked = false; startClient(); client.identify('usr_8Kd2'); client.capture('document generated', { document_type: 'sitman' }); },
+    steps: ['No key', 'Start: off', 'identify and capture: no-ops'] },
+  { name: 'Consent: anonymous only', intro: 'A stand-in for whatever home#39 decides: the person (or their Organization) allows only anonymous page views. The signed-in client behaves like the public one; key actions and groups go nowhere.',
+    run: () => { reset('scenario-prep'); $('consent').value = 'anonymous'; startClient(); client.pageview($('url').value); client.identify('usr_8Kd2'); client.setOrganization('org_A'); client.capture('document generated', { document_type: 'aar' }); },
+    steps: ['Consent slot returns anonymous', 'Page view goes, cookieless, no person', 'identify, group, capture: dropped'] },
+  { name: 'Mistakes the catalog catches', intro: 'ScenarioPrep tries a free-text property, then the Platform\'s action. In TypeScript both fail to compile; at run time both are dropped.',
+    run: () => { reset('scenario-prep'); startClient(); client.identify('usr_8Kd2'); client.setOrganization('org_A'); client.capture('document generated', { note: 'Smith house fire drill' }); client.capture('schedule published'); client.capture('document generated', { document_type: 'sitman' }); },
+    steps: ['Free-text property: dropped', 'Another app\'s action: dropped', 'The right call goes'] },
+  { name: 'Quarters alert arrives', intro: 'A pre-alert email for org_A becomes a new Alert. The Worker sends "alert received" straight to PostHog, grouped to org_A, with no person profile and no DNT check (no browser involved).',
+    run: () => { reset('quarters-worker'); $('alert').click(); },
+    steps: ['captureForOrganization in the AlertWorkflow'] },
+];
+function reset(k) { sent = []; $('dnt').checked = false; $('gpc').checked = false; $('key').checked = true; $('consent').value = 'identified'; selectApp(k); }
+let walk = 0;
+function renderWalk() {
+  $('walkTabs').innerHTML = WALKS.map((w, i) => `<button data-i="${i}" aria-selected="${i === walk}">${esc(w.name)}</button>`).join('');
+  $('walkTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { walk = +b.dataset.i; renderWalk(); });
+  $('walkIntro').textContent = WALKS[walk].intro;
+  $('walkSteps').innerHTML = WALKS[walk].steps.map((s) => `<li>${esc(s)}</li>`).join('');
+}
+$('walkRun').onclick = () => { WALKS[walk].run(); render(); document.querySelector('[data-tab=play]').click(); };
+renderWalk();
+selectApp('platform');
+</script>
+</body>
+</html>
