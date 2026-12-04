@@ -24,9 +24,19 @@ export default tseslint.config(
               group: ['./testing', './testing.*', '**/oidc/testing', '**/oidc/testing.*'],
               message: 'oidc/testing is test-only.',
             },
+            {
+              group: ['posthog-js', 'posthog-js/*'],
+              message: 'Only src/analytics/posthog.ts imports posthog-js; the build bundles it.',
+            },
           ],
         },
       ],
     },
+  },
+  {
+    // src/analytics/posthog.ts is the one file that imports posthog-js: apps
+    // never install it, so anything else that did would break their builds.
+    files: ['src/analytics/posthog.ts'],
+    rules: { 'no-restricted-imports': 'off' },
   },
 );

@@ -1,7 +1,7 @@
 {
   "name": "@scene-ready/commons",
   "version": "0.11.0",
-  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract, OIDC sign-in and claims.",
+  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract, OIDC sign-in and claims, product analytics.",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -50,9 +50,17 @@
       "types": "./dist/oidc/testing.d.ts",
       "default": "./dist/oidc/testing.js"
     },
+    "./analytics": {
+      "types": "./dist/analytics/index.d.ts",
+      "default": "./dist/analytics/index.js"
+    },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "scene-ready-analytics-assets": "./bin/scene-ready-analytics-assets.js"
+  },
   "files": [
+    "bin",
     "dist",
     "migrations"
   ],
@@ -61,7 +69,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-analytics.js",
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tests/d1/tsconfig.json",
     "lint": "eslint .",
@@ -87,11 +95,14 @@
     "@cloudflare/vitest-plugin": "^1.9.2",
     "@cloudflare/workers-types": "^4.20260702.1",
     "@eslint/js": "^9.39.1",
+    "@types/node": "^22.20.7",
     "@types/react": "^19.2.7",
+    "esbuild": "0.28.2",
     "eslint": "^9.39.1",
     "eslint-config-prettier": "10.1.8",
     "globals": "^16.5.0",
     "jsqr": "^1.4.0",
+    "posthog-js": "1.438.12",
     "prettier": "3.10.0",
     "react": "^19.2.0",
     "typescript": "~5.9.3",

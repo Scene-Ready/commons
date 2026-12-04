@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, and OIDC sign-in with auth and the claims it issues. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, and product analytics. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                          | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Runs in       |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -14,6 +14,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/oidc/claims`   | The claims auth issues, typed (`Identity`, `Organization`, `Entitlements`, `TokenSet`), and `parseIdentity` for an ID token payload or userinfo                                                                                                                                                                                                                                                                                                                                               | anywhere      |
 | `@scene-ready/commons/oidc/follow`   | `followStep`, Org follow (home ADR 0002) as one pure function: given a session's `FollowRecord` and what just happened, what to do next and the new record                                                                                                                                                                                                                                                                                                                                    | anywhere      |
 | `@scene-ready/commons/oidc/testing`  | For apps' tests only: `createFakeIssuer`, an OIDC issuer behind a `fetch` that signs tokens with chosen claims and scripts authorize, token, userinfo and set-active-org outcomes                                                                                                                                                                                                                                                                                                             | anywhere      |
+| `@scene-ready/commons/analytics`     | Product analytics (home ADR 0004): `startAnalytics`, anonymous until `signIn`, which sends what auth's `analytics` claim allows; `scrubEvent`, the scrubber every event passes through. Loads a bundled posthog-js when the browser is idle, never with Do Not Track, Global Privacy Control or no key. `scene-ready-analytics-assets <dir>` copies a prebuilt copy for sites with no bundler                                                                                                 | browser       |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -83,6 +84,46 @@ ctx.waitUntil(sweepOutbox(env.DB, env.EVENTS_HUB));
 Send only after `await env.DB.batch(...)` resolves, never in a `finally` or a `catch`: `sendPending` doesn't read the rows back, so it would publish an event whose change rolled back.
 
 None of these throws because of the Hub. A rejected event stays in `outbox_event` with `rejected_at` set (find them with `listRejected`); fix the cause, then delete the row or call `resendRejected(env.DB, id)` to have the next sweep send it. An event that stays unacknowledged is logged at error level from its eighth attempt (`STUCK_AFTER_ATTEMPTS`); alert on that line. `listStuck(env.DB)` lists the same rows for an admin view, so it and the log agree on the threshold.
+
+### Product analytics
+
+Start the client once per page load with the app's slug, its prod PostHog key (`undefined` elsewhere, which turns it off) and its router's route pattern, so record ids and Org slugs never leave the browser. Count a page view on each navigation. Once the session is known, call `signIn` with auth's `analytics` claim; on Org follow call `setOrganization`, and on sign-out `signOut`:
+
+```ts
+import { startAnalytics } from '@scene-ready/commons/analytics';
+
+type Events = {
+  'schedule published': Record<string, never>;
+  'staff added': { source: 'import' | 'form' };
+};
+
+const analytics = startAnalytics({
+  app: 'sceneready',
+  key: import.meta.env.VITE_POSTHOG_KEY,
+  pathTemplate: (pathname) => routePatternOf(pathname), // from the app's router: /org/:slug/schedules/:id
+});
+analytics.pageview(location.href); // and again on each navigation
+
+const signedIn = analytics.signIn<Events>(session.userId, session.activeOrgId, {
+  consent: () => session.claims.analytics, // read each time, so a refreshed claim applies
+});
+signedIn.capture('staff added', { source: 'import' }); // a misspelled name or property fails the type check
+```
+
+Each event goes to `/ingest/` on the page's own host, which the forwarder deployed from `portal` answers. Only `via`, `utm_source`, `utm_medium`, `utm_campaign` and `keptQuery` stay in the sent URL; referrers are cut to their origin. Pass `debug: true` to log what would be sent.
+
+A site with no bundler copies the prebuilt files at build time, next to its brand assets, and loads the starter from its own origin:
+
+```sh
+scene-ready-analytics-assets public/assets
+```
+
+```html
+<script type="module">
+  import { startAnalytics } from '/assets/analytics.js';
+  startAnalytics({ app: 'homepage', key: 'phc_…', pathTemplate: (p) => p }).pageview(location.href);
+</script>
+```
 
 ## What belongs here
 
