@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { parseIdentity } from '../src/oidc/claims';
+import * as oidc from '../src/oidc';
+import { parseConsentLevel, parseIdentity } from '../src/oidc/claims';
+
+describe('parseConsentLevel', () => {
+  it.each(['identified', 'anonymous', 'none'] as const)('reads %s as itself', (level) => {
+    expect(parseConsentLevel(level)).toBe(level);
+  });
+
+  it.each([
+    undefined,
+    null,
+    '',
+    'Identified',
+    'full',
+    1,
+    true,
+    ['identified'],
+    { level: 'identified' },
+  ])('reads %j as none, so a stored value never identifies anyone by mistake', (value) => {
+    expect(parseConsentLevel(value)).toBe('none');
+  });
+
+  it('is exported from oidc too', () => {
+    expect(oidc.parseConsentLevel).toBe(parseConsentLevel);
+  });
+});
 
 describe('parseIdentity', () => {
   it('reads the standard claims under their wire names', () => {
