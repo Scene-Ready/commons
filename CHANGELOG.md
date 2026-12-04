@@ -4,7 +4,7 @@ Grouped by entry point. Versions follow semver across the whole package.
 
 ## 0.13.0 — 2026-12-04
 
-- `oidc/claims`: `Identity` gains `analytics`, from auth's `urn:auth:analytics` claim (Scene-Ready/auth#249, home ADR 0004): `identified`, `anonymous` or `none`, typed as the analytics client's `ConsentLevel`, for `signIn`'s `consent`. A missing or unrecognised claim reads as `none`, so an app never identifies someone by mistake, for example against an older auth. `oidc/claims` imports the type only and still has no runtime dependencies. An app that builds an `Identity` literal itself now sets `analytics`.
+- `oidc/claims`: **Breaking** `Identity` gains `analytics`, from auth's `urn:auth:analytics` claim (Scene-Ready/auth#249, home ADR 0004): `identified`, `anonymous` or `none`, typed as `ConsentLevel`, for the analytics client's `signIn` `consent`. `ConsentLevel` is now defined in `oidc/claims`, with the other claim types; `analytics` still exports it. A missing or unrecognised claim reads as `none`, so an app never identifies someone by mistake, for example against an older auth. `oidc/claims` still has no dependencies. An app (or auth) that builds an `Identity` literal itself now sets `analytics`.
 - `oidc/testing`: The fake issuer issues `urn:auth:analytics` in its ID tokens and userinfo, `identified` unless a user's claims set it (`'none'` to test an opted-out user, `undefined` to leave it out as an older auth would); `idToken()` and scripted userinfo fill it in the same way.
 
 ## 0.12.0 — 2026-12-04

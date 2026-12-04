@@ -6,7 +6,14 @@
  * No dependencies: runs in Workers, browsers and offline.
  */
 
-import type { ConsentLevel } from '../analytics/client';
+/** The levels of `urn:auth:analytics`. */
+const CONSENT_LEVELS = ['identified', 'anonymous', 'none'] as const;
+
+/**
+ * auth's `urn:auth:analytics` claim: what a signed-in person's pages may send.
+ * The analytics client's `signIn` takes it as `consent`.
+ */
+export type ConsentLevel = (typeof CONSENT_LEVELS)[number];
 
 /** What a sign-in or refresh leaves the app holding. Times are epoch ms. */
 export interface TokenSet {
@@ -95,15 +102,9 @@ export function parseIdentity(payload: Record<string, unknown>): Identity {
   };
 }
 
-const CONSENT_LEVELS: readonly unknown[] = [
-  'identified',
-  'anonymous',
-  'none',
-] satisfies ConsentLevel[];
-
 /** Anything but a known level is `none`, so an app never identifies someone by mistake. */
 function parseAnalytics(claim: unknown): ConsentLevel {
-  return CONSENT_LEVELS.includes(claim) ? (claim as ConsentLevel) : 'none';
+  return (CONSENT_LEVELS as readonly unknown[]).includes(claim) ? (claim as ConsentLevel) : 'none';
 }
 
 function parseEntitlements(claim: unknown): Entitlements | null {

@@ -88,6 +88,18 @@ async function exchange(fetch: typeof globalThis.fetch, code: string) {
   });
 }
 
+/** Signs the default user in and returns the token response. */
+async function signIn(issuer: ReturnType<typeof createFakeIssuer>) {
+  const code = (await authorize(issuer.fetch)).get('code')!;
+  return (await exchange(issuer.fetch, code)).json();
+}
+
+function userInfo(fetch: typeof globalThis.fetch, accessToken: string) {
+  return fetch(`${ISSUER}/oauth2/userinfo`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+}
+
 describe('createFakeIssuer', () => {
   it('serves discovery for its issuer', async () => {
     const { fetch } = createFakeIssuer({ issuer: ISSUER });
@@ -258,17 +270,6 @@ describe('createFakeIssuer', () => {
   });
 
   describe('userinfo', () => {
-    async function signIn(issuer: ReturnType<typeof createFakeIssuer>) {
-      const code = (await authorize(issuer.fetch)).get('code')!;
-      return (await exchange(issuer.fetch, code)).json();
-    }
-
-    function userInfo(fetch: typeof globalThis.fetch, accessToken: string) {
-      return fetch(`${ISSUER}/oauth2/userinfo`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-      });
-    }
-
     it('returns the signed-in claims for an access token it issued', async () => {
       const issuer = createFakeIssuer({ issuer: ISSUER });
       issuer.nextToken({ claims: { sub: 'usr_3', email: 'c@example.org' } });
@@ -305,21 +306,11 @@ describe('createFakeIssuer', () => {
   });
 
   describe('urn:auth:analytics', () => {
-    async function signIn(issuer: ReturnType<typeof createFakeIssuer>) {
-      const code = (await authorize(issuer.fetch)).get('code')!;
-      return (await exchange(issuer.fetch, code)).json();
-    }
-
     async function claimsOf(issuer: ReturnType<typeof createFakeIssuer>) {
       const { id_token, access_token, refresh_token } = await signIn(issuer);
-      const userinfo = await (
-        await issuer.fetch(`${ISSUER}/oauth2/userinfo`, {
-          headers: { authorization: `Bearer ${access_token}` },
-        })
-      ).json();
       return {
         idToken: (await verifyJwt(issuer.fetch, id_token)).payload,
-        userinfo,
+        userinfo: await (await userInfo(issuer.fetch, access_token)).json(),
         refresh_token,
       };
     }
@@ -346,22 +337,21 @@ describe('createFakeIssuer', () => {
       });
     });
 
-    it('is in ID tokens and scripted userinfo unless the claims set it', async () => {
+    it('is identified in a signed ID token whose claims leave it out', async () => {
       const issuer = createFakeIssuer({ issuer: ISSUER });
       const { payload } = await verifyJwt(issuer.fetch, await issuer.idToken({ sub: 'usr_1' }));
       expect(payload['urn:auth:analytics']).toBe('identified');
+    });
 
+    it('is identified in scripted userinfo unless the script sets it', async () => {
+      const issuer = createFakeIssuer({ issuer: ISSUER });
       const { access_token } = await signIn(issuer);
       issuer.nextUserInfo({ claims: { sub: 'usr_fake', 'urn:auth:analytics': 'anonymous' } });
       issuer.nextUserInfo({ claims: { sub: 'usr_fake' } });
-      const userinfo = () =>
-        issuer
-          .fetch(`${ISSUER}/oauth2/userinfo`, {
-            headers: { authorization: `Bearer ${access_token}` },
-          })
-          .then((res) => res.json());
-      expect((await userinfo())['urn:auth:analytics']).toBe('anonymous');
-      expect((await userinfo())['urn:auth:analytics']).toBe('identified');
+      const analytics = async () =>
+        (await (await userInfo(issuer.fetch, access_token)).json())['urn:auth:analytics'];
+      expect(await analytics()).toBe('anonymous');
+      expect(await analytics()).toBe('identified');
     });
 
     it('is left out when the claims set it to undefined, as an older auth would', async () => {
