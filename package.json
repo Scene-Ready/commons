@@ -54,6 +54,10 @@
       "types": "./dist/analytics/index.d.ts",
       "default": "./dist/analytics/index.js"
     },
+    "./analytics/worker": {
+      "types": "./dist/analytics/worker.d.ts",
+      "default": "./dist/analytics/worker.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
