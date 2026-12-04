@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.13.0 — 2026-12-04
+
+- `oidc/claims`: `Identity` gains `analytics`, from auth's `urn:auth:analytics` claim (Scene-Ready/auth#249, home ADR 0004): `identified`, `anonymous` or `none`, typed as the analytics client's `ConsentLevel`, for `signIn`'s `consent`. A missing or unrecognised claim reads as `none`, so an app never identifies someone by mistake, for example against an older auth. `oidc/claims` imports the type only and still has no runtime dependencies. An app that builds an `Identity` literal itself now sets `analytics`.
+- `oidc/testing`: The fake issuer issues `urn:auth:analytics` in its ID tokens and userinfo, `identified` unless a user's claims set it (`'none'` to test an opted-out user, `undefined` to leave it out as an older auth would); `idToken()` and scripted userinfo fill it in the same way.
+
 ## 0.12.0 — 2026-12-04
 
 - `analytics`: New entry point, product analytics in the browser (home ADR 0004). `startAnalytics({ app, key, pathTemplate, keptQuery?, debug? })` returns an `Analytics` (`pageview`, `distinctId`, `signIn`) that starts anonymous with PostHog's normal persistence, loads posthog-js when the browser is idle and folds the page views before that into one. With Do Not Track, Global Privacy Control, no key or on the server, PostHog never loads and every call is a no-op. `signIn<E>(subject, organizationId, { consent })` returns a `SignedInAnalytics<E>` (`setOrganization`, `capture`, `signOut`) typed from the app's own events map; `consent` is read each time something would be sent: `identified` identifies by auth user id and groups by Organization, `anonymous` sends page views only, `none` (also the level without `consent`) sends nothing and doesn't load PostHog. `signOut` forgets the person, the group and the cookie's ids, the device id included. `distinctId()` is `null` until PostHog has loaded, so sign-up links read it when followed. `app` is a super property; `api_host` is `/ingest` on the page's own host; autocapture, session replay, surveys, feature flags and page-leave are off.

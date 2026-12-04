@@ -38,6 +38,20 @@ describe('parseIdentity', () => {
     expect(() => parseIdentity(payload)).toThrow(TypeError);
   });
 
+  it.each(['identified', 'anonymous', 'none'] as const)(
+    'reads urn:auth:analytics %s as the analytics consent level',
+    (level) => {
+      expect(parseIdentity({ sub: 'usr_1', 'urn:auth:analytics': level }).analytics).toBe(level);
+    },
+  );
+
+  it.each([undefined, null, 'Identified', 'full', true, ['identified']])(
+    'reads urn:auth:analytics %j as none, so an app never identifies by mistake',
+    (claim) => {
+      expect(parseIdentity({ sub: 'usr_1', 'urn:auth:analytics': claim }).analytics).toBe('none');
+    },
+  );
+
   describe('organizations', () => {
     const team = {
       id: 'org_1',

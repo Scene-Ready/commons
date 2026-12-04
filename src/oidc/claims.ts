@@ -6,6 +6,8 @@
  * No dependencies: runs in Workers, browsers and offline.
  */
 
+import type { ConsentLevel } from '../analytics/client';
+
 /** What a sign-in or refresh leaves the app holding. Times are epoch ms. */
 export interface TokenSet {
   accessToken: string;
@@ -32,6 +34,11 @@ export interface Identity {
   organizations: Organization[];
   /** From `urn:auth:entitlements`; null when there is no valid Active Org. */
   entitlements: Entitlements | null;
+  /**
+   * From `urn:auth:analytics`: what the user's pages may send, for the analytics
+   * client's `signIn` consent. `none` when the claim is missing or unrecognised.
+   */
+  analytics: ConsentLevel;
 }
 
 /** An organization the user is a member of. */
@@ -84,7 +91,19 @@ export function parseIdentity(payload: Record<string, unknown>): Identity {
     isPlatformAdmin: payload.is_platform_admin === true,
     organizations: parseOrganizations(payload['urn:auth:organizations']),
     entitlements: parseEntitlements(payload['urn:auth:entitlements']),
+    analytics: parseAnalytics(payload['urn:auth:analytics']),
   };
+}
+
+const CONSENT_LEVELS: readonly unknown[] = [
+  'identified',
+  'anonymous',
+  'none',
+] satisfies ConsentLevel[];
+
+/** Anything but a known level is `none`, so an app never identifies someone by mistake. */
+function parseAnalytics(claim: unknown): ConsentLevel {
+  return CONSENT_LEVELS.includes(claim) ? (claim as ConsentLevel) : 'none';
 }
 
 function parseEntitlements(claim: unknown): Entitlements | null {
