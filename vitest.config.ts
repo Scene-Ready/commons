@@ -14,11 +14,11 @@ export default defineConfig({
         },
       },
       {
-        // The fake issuer runs in apps' tests under workerd too.
+        // The fake issuer runs in apps' tests under workerd too; analytics/worker runs in Workers.
         plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-11-23' } })],
         test: {
           name: 'workerd',
-          include: ['tests/oidc-testing.test.ts'],
+          include: ['tests/oidc-testing.test.ts', 'tests/analytics-worker.test.ts'],
         },
       },
       {
