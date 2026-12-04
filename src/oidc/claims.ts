@@ -15,6 +15,16 @@ const CONSENT_LEVELS = ['identified', 'anonymous', 'none'] as const;
  */
 export type ConsentLevel = (typeof CONSENT_LEVELS)[number];
 
+/**
+ * Reads a consent level the way `parseIdentity` reads `urn:auth:analytics`:
+ * `identified`, `anonymous` and `none` are themselves, anything else is
+ * `none`, so an app never identifies someone by mistake. For a level an app
+ * stored itself, such as on its server-side session.
+ */
+export function parseConsentLevel(value: unknown): ConsentLevel {
+  return (CONSENT_LEVELS as readonly unknown[]).includes(value) ? (value as ConsentLevel) : 'none';
+}
+
 /** What a sign-in or refresh leaves the app holding. Times are epoch ms. */
 export interface TokenSet {
   accessToken: string;
@@ -98,13 +108,8 @@ export function parseIdentity(payload: Record<string, unknown>): Identity {
     isPlatformAdmin: payload.is_platform_admin === true,
     organizations: parseOrganizations(payload['urn:auth:organizations']),
     entitlements: parseEntitlements(payload['urn:auth:entitlements']),
-    analytics: parseAnalytics(payload['urn:auth:analytics']),
+    analytics: parseConsentLevel(payload['urn:auth:analytics']),
   };
-}
-
-/** Anything but a known level is `none`, so an app never identifies someone by mistake. */
-function parseAnalytics(claim: unknown): ConsentLevel {
-  return (CONSENT_LEVELS as readonly unknown[]).includes(claim) ? (claim as ConsentLevel) : 'none';
 }
 
 function parseEntitlements(claim: unknown): Entitlements | null {

@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.15.0 — 2026-12-04
+
+- `oidc/claims`: `parseConsentLevel(value)` reads a consent level by the rule `parseIdentity` uses for `urn:auth:analytics`: `identified`, `anonymous` and `none` are themselves, anything else is `none` (commons#65). For an app that keeps the level on its own server-side session, such as a D1 column or a cookie, and reads it back; `oidc` exports it too. `parseIdentity` reads the claim through it.
+
 ## 0.14.0 — 2026-12-04
 
 - `analytics`: A page with no `signIn` keeps the person and group an earlier page load identified (commons#64). It used to reset them, device id included, so every visit to a public page on a signed-in app's host, such as a help article, acted like a sign-out: a new device and session, and a fresh `identify` on the next signed-in page. Now those page views go to the person and their Organization's group, as home ADR 0004 is amended to allow. `signOut`, a level below `identified` and another person signing in still forget them.
