@@ -38,7 +38,7 @@ interface Draft {
 /** The count shows from here on, so the limit never comes as a surprise. */
 const COUNT_FROM = FEEDBACK_MESSAGE_MAX_LENGTH * 0.9;
 
-const count = (n: number) => n.toLocaleString('en-US');
+const formatCount = (n: number) => n.toLocaleString('en-US');
 
 function errorsIn(draft: Draft): { type: string | null; message: string | null } {
   return {
@@ -47,7 +47,7 @@ function errorsIn(draft: Draft): { type: string | null; message: string | null }
       draft.message.trim() === ''
         ? 'Write a message.'
         : draft.message.length > FEEDBACK_MESSAGE_MAX_LENGTH
-          ? `Shorten your message to ${count(FEEDBACK_MESSAGE_MAX_LENGTH)} characters or fewer.`
+          ? `Shorten your message to ${formatCount(FEEDBACK_MESSAGE_MAX_LENGTH)} characters or fewer.`
           : null,
   };
 }
@@ -62,13 +62,13 @@ function newDraft(): Draft {
   };
 }
 
+const SEND_FAILED = "Couldn't send your feedback. Check your connection and try again.";
+
 /**
  * The in-app "Send feedback" form, as a modal `<dialog>`. Styled with the
  * design system's Tailwind utilities: the app adds this module to Tailwind's
  * sources (see the README), or the dialog renders unstyled.
  */
-const SEND_FAILED = "Couldn't send your feedback. Check your connection and try again.";
-
 export function FeedbackDialog({
   open,
   onOpenChange,
@@ -85,6 +85,7 @@ export function FeedbackDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const pressedBackdrop = useRef(false);
   // A ref, not `status`: a second click can land before the re-render that disables Send.
   const sending = useRef(false);
   const update = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
@@ -131,6 +132,8 @@ export function FeedbackDialog({
     const element = dialog.current;
     if (!element) return;
     if (open && !element.open) {
+      // The app may have closed the dialog on a confirmation itself: open on the fresh draft.
+      setStatus((current) => (current === 'sent' ? 'editing' : current));
       opener.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       element.showModal();
@@ -161,11 +164,16 @@ export function FeedbackDialog({
         event.preventDefault();
         close();
       }}
-      onClick={(event) => {
-        // The panel fills the dialog, so a click on the dialog itself is on the backdrop.
-        if (event.target === event.currentTarget) close();
+      onPointerDown={(event) => {
+        pressedBackdrop.current = event.target === event.currentTarget;
       }}
-      className="m-auto w-full max-w-lg rounded-xl bg-elevated p-0 font-sans text-primary shadow-2xl backdrop:bg-black/50 transition duration-(--duration-normal) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
+      onClick={(event) => {
+        // The panel fills the dialog, so a click on the dialog itself is on the backdrop. Both the
+        // press and the release must be there: a text selection dragged out of the panel isn't one.
+        if (event.target === event.currentTarget && pressedBackdrop.current) close();
+        pressedBackdrop.current = false;
+      }}
+      className="m-auto w-full max-w-120 rounded-xl bg-elevated p-0 font-sans text-primary shadow-2xl backdrop:bg-black/50 transition-[opacity,scale] duration-(--duration-normal) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
     >
       <div className="flex flex-col">
         <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
@@ -227,12 +235,24 @@ export function FeedbackDialog({
                       value={value}
                       checked={draft.type === value}
                       onChange={() => update({ type: value })}
-                      className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                      className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
                     />
                     {label}
                   </label>
                 ))}
-                {errors.type && <p className="mt-1 text-sm text-danger-fg">Error: {errors.type}</p>}
+                {errors.type && (
+                  <p className="mt-1 flex items-center gap-1 text-sm text-danger-fg">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      className="size-4 shrink-0"
+                    >
+                      <path d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm-.75 4h1.5v5h-1.5V6zm0 6.5h1.5V14h-1.5v-1.5z" />
+                    </svg>
+                    Error: {errors.type}
+                  </p>
+                )}
               </fieldset>
               <div className="flex flex-col gap-1">
                 <label htmlFor={`${ids}-message`} className="text-sm font-medium text-primary">
@@ -250,15 +270,26 @@ export function FeedbackDialog({
                       .filter(Boolean)
                       .join(' ') || undefined
                   }
-                  className="min-h-11 w-full rounded-md border border-border-input bg-input px-3 py-2 text-base text-primary placeholder:text-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow) aria-invalid:border-2 aria-invalid:border-danger-mark"
+                  className="min-h-11 w-full rounded-md border border-border-input bg-input px-3 py-2 text-base text-primary placeholder:text-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow) aria-invalid:border-2 aria-invalid:border-danger-mark aria-invalid:ring-3 aria-invalid:ring-(--danger-ring-shadow)"
                 />
                 {showCount && (
                   <p id={`${ids}-count`} className="text-right text-sm text-secondary">
-                    {count(draft.message.length)} / {count(FEEDBACK_MESSAGE_MAX_LENGTH)}
+                    {formatCount(draft.message.length)} / {formatCount(FEEDBACK_MESSAGE_MAX_LENGTH)}
                   </p>
                 )}
                 {errors.message && (
-                  <p id={`${ids}-message-error`} className="mt-1 text-sm text-danger-fg">
+                  <p
+                    id={`${ids}-message-error`}
+                    className="mt-1 flex items-center gap-1 text-sm text-danger-fg"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="currentColor"
+                      className="size-4 shrink-0"
+                    >
+                      <path d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm-.75 4h1.5v5h-1.5V6zm0 6.5h1.5V14h-1.5v-1.5z" />
+                    </svg>
                     Error: {errors.message}
                   </p>
                 )}
@@ -272,7 +303,7 @@ export function FeedbackDialog({
                     type="checkbox"
                     checked={draft.blocking}
                     onChange={(event) => update({ blocking: event.target.checked })}
-                    className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
                   />
                   This is blocking my work
                 </label>
@@ -281,7 +312,7 @@ export function FeedbackDialog({
                     type="checkbox"
                     checked={draft.contactConsent}
                     onChange={(event) => update({ contactConsent: event.target.checked })}
-                    className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    className="size-5 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
                   />
                   OK to contact me about this
                 </label>

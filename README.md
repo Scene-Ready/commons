@@ -222,13 +222,13 @@ import { FeedbackDialog } from '@scene-ready/commons/feedback/react';
 @source "../node_modules/@scene-ready/commons/dist/feedback";
 ```
 
-The dialog shows `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; the helper doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
+The dialog shows `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; `submitFeedback` doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
 
 ## What belongs here
 
 A module belongs in commons when **two or more apps use it**, it holds **no app's domain logic**, and it holds **no state of its own** (a table it defines is the app's, in the app's database, migrated by the app; [ADR-0005](docs/adr/0005-modules-may-define-app-owned-tables.md); an in-memory cache of what it can fetch again is not state; [ADR-0008](docs/adr/0008-oidc-claim-types-in-commons-storage-in-apps.md)). Each app keeps its own bindings, secrets and configuration; nothing here reads an environment variable. Everything else stays in the app.
 
-Planned next, each behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`), `outbox/do` (the outbox for Durable Objects) and `feedback/react` (the feedback dialog, per the feedback repo's spec 002).
+Planned next, each behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`) and `outbox/do` (the outbox for Durable Objects).
 
 ## Develop
 

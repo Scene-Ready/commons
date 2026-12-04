@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { useState } from 'react';
@@ -129,13 +129,19 @@ describe('FeedbackDialog', () => {
     expect(descriptionOf(message)).toContain('10,001 / 10,000');
   });
 
-  it('shows no count well under the limit, and sends a message exactly at it', async () => {
+  it('shows the count from 9,000 characters, not at 8,999', async () => {
+    const { user } = renderDialog();
+
+    await fillIn(user, 'x'.repeat(8_999));
+    expect(descriptionOf(screen.getByLabelText('Message'))).not.toContain('/ 10,000');
+    await user.type(screen.getByLabelText('Message'), 'x');
+    expect(descriptionOf(screen.getByLabelText('Message'))).toContain('9,000 / 10,000');
+  });
+
+  it('sends a message exactly at the limit', async () => {
     const { user, onSubmit } = renderDialog();
 
-    await fillIn(user, 'x'.repeat(100));
-    expect(descriptionOf(screen.getByLabelText('Message'))).not.toMatch(/\/ 10,000/);
-    await user.clear(screen.getByLabelText('Message'));
-    await user.paste('x'.repeat(FEEDBACK_MESSAGE_MAX_LENGTH));
+    await fillIn(user, 'x'.repeat(FEEDBACK_MESSAGE_MAX_LENGTH));
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -284,6 +290,34 @@ describe('FeedbackDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
     await user.click(dialog);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('stays open when a text selection is dragged out of the panel and released on the backdrop', async () => {
+    const { dialog, onOpenChange } = await openFromMenu();
+
+    fireEvent.pointerDown(screen.getByLabelText('Message'));
+    fireEvent.click(dialog);
+
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('opens on a fresh draft when the app closed the confirmation itself', async () => {
+    const user = userEvent.setup();
+    const props = {
+      onOpenChange: () => {},
+      route: '/roster',
+      appVersion: '1.4.2',
+      onSubmit: () => Promise.resolve<FeedbackResult>({ ok: true, id: 'fb_1' }),
+    };
+    const { rerender } = render(<FeedbackDialog open {...props} />);
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('button', { name: 'Done' });
+
+    rerender(<FeedbackDialog open={false} {...props} />);
+    rerender(<FeedbackDialog open {...props} />);
+
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('');
   });
 
   it('keeps the draft and its id when closed without sending', async () => {
