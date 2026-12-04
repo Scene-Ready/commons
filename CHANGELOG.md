@@ -2,7 +2,7 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
-## Unreleased
+## 0.12.0 — 2026-12-04
 
 - `analytics`: New entry point, product analytics in the browser (home ADR 0004). `startAnalytics({ app, key, pathTemplate, keptQuery?, debug? })` returns an `Analytics` (`pageview`, `distinctId`, `signIn`) that starts anonymous with PostHog's normal persistence, loads posthog-js when the browser is idle and folds the page views before that into one. With Do Not Track, Global Privacy Control, no key or on the server, PostHog never loads and every call is a no-op. `signIn<E>(subject, organizationId, { consent })` returns a `SignedInAnalytics<E>` (`setOrganization`, `capture`, `signOut`) typed from the app's own events map; `consent` is read each time something would be sent: `identified` identifies by auth user id and groups by Organization, `anonymous` sends page views only, `none` (also the level without `consent`) sends nothing and doesn't load PostHog. `signOut` forgets the person, the group and the cookie's ids, the device id included. `distinctId()` is `null` until PostHog has loaded, so sign-up links read it when followed. `app` is a super property; `api_host` is `/ingest` on the page's own host; autocapture, session replay, surveys, feature flags and page-leave are off.
 - `analytics`: `scrubEvent(event, { pathTemplate, keptQuery? })`, the client's `before_send`: the path replaced by the router's route template, every query parameter dropped but `via`, `utm_source`, `utm_medium`, `utm_campaign` and `keptQuery`, referrers cut to their origin, page titles, `$set`, `$set_once`, `$group_set` and click ids dropped, and the three campaign tags kept on page views. Moved from rigprep-sim, with its tests.
