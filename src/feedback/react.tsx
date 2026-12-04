@@ -38,6 +38,9 @@ interface Draft {
 /** The count shows from here on, so the limit never comes as a surprise. */
 const COUNT_FROM = FEEDBACK_MESSAGE_MAX_LENGTH * 0.9;
 
+/** Characters as a user sees them (code points), as the Worker counts them; not UTF-16 units. */
+const characters = (text: string) => Array.from(text).length;
+
 const formatCount = (n: number) => n.toLocaleString('en-US');
 
 function errorsIn(draft: Draft): { type: string | null; message: string | null } {
@@ -46,7 +49,7 @@ function errorsIn(draft: Draft): { type: string | null; message: string | null }
     message:
       draft.message.trim() === ''
         ? 'Write a message.'
-        : draft.message.length > FEEDBACK_MESSAGE_MAX_LENGTH
+        : characters(draft.message) > FEEDBACK_MESSAGE_MAX_LENGTH
           ? `Shorten your message to ${formatCount(FEEDBACK_MESSAGE_MAX_LENGTH)} characters or fewer.`
           : null,
   };
@@ -90,7 +93,8 @@ export function FeedbackDialog({
   const sending = useRef(false);
   const update = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
   const errors = showErrors ? errorsIn(draft) : { type: null, message: null };
-  const showCount = draft.message.length >= COUNT_FROM;
+  const length = characters(draft.message);
+  const showCount = length >= COUNT_FROM;
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -274,7 +278,7 @@ export function FeedbackDialog({
                 />
                 {showCount && (
                   <p id={`${ids}-count`} className="text-right text-sm text-secondary">
-                    {formatCount(draft.message.length)} / {formatCount(FEEDBACK_MESSAGE_MAX_LENGTH)}
+                    {formatCount(length)} / {formatCount(FEEDBACK_MESSAGE_MAX_LENGTH)}
                   </p>
                 )}
                 {errors.message && (
