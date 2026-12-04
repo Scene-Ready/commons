@@ -5,8 +5,8 @@
  * from their router and session code.
  */
 
-import type { ConsentLevel } from '../oidc/claims';
-import { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub';
+import type { ConsentLevel } from '../oidc/claims.js';
+import { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub.js';
 
 /** auth's `urn:auth:analytics` claim, defined with the other claims in `oidc/claims`. */
 export type { ConsentLevel };

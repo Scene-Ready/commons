@@ -10,8 +10,8 @@ export {
   DEFAULT_QUIET_ZONE,
   MAX_LOGO_SCALE,
   qrPathData,
-} from './brandedQr';
-export { SCENE_READY_LOGO } from './sceneReadyLogo';
+} from './brandedQr.js';
+export { SCENE_READY_LOGO } from './sceneReadyLogo.js';
 export type {
   BrandedQr,
   BrandedQrOptions,
@@ -20,4 +20,4 @@ export type {
   QrLogo,
   QrLogoPath,
   QrLogoPlate,
-} from './types';
+} from './types.js';

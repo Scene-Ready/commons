@@ -36,3 +36,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Import every entry point under Node
+        run: npm run check:exports

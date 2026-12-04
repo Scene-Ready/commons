@@ -1,4 +1,4 @@
-import type { QrLogo } from './types';
+import type { QrLogo } from './types.js';
 
 /**
  * The default logo: the Scene Ready icon mark, the navy and red chevron pair of

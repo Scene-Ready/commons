@@ -10,10 +10,10 @@
  */
 import * as oauth from 'oauth4webapi';
 import { createRemoteJWKSet, customFetch as joseFetch, errors, jwtVerify } from 'jose';
-import { parseIdentity, type Entitlements, type Identity, type TokenSet } from './claims';
+import { parseIdentity, type Entitlements, type Identity, type TokenSet } from './claims.js';
 
-export * from './claims';
-export * from './follow';
+export * from './claims.js';
+export * from './follow.js';
 
 export interface OidcClientConfig {
   /** Auth's issuer identifier, an https URL. */

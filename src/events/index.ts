@@ -11,9 +11,9 @@ export {
   type EventEnvelope,
   type ValidateOptions,
   type Validation,
-} from './envelope';
-export { validateDraft, type CatchUpResult, type EventsHub, type PublishResult } from './hub';
-export { cursorAt, newEventId } from './id';
+} from './envelope.js';
+export { validateDraft, type CatchUpResult, type EventsHub, type PublishResult } from './hub.js';
+export { cursorAt, newEventId } from './id.js';
 export {
   DEFAULT_TOLERANCE_SECONDS,
   HEADER,
@@ -21,4 +21,4 @@ export {
   signingKey,
   verifyDelivery,
   type VerifyResult,
-} from './signing';
+} from './signing.js';

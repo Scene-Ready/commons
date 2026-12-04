@@ -7,7 +7,7 @@
  * docs/contracts/api-standard.md.
  */
 
-import { APP_KEY, RECORD_TYPE } from './grammar';
+import { APP_KEY, RECORD_TYPE } from './grammar.js';
 
 /** A parsed cross-app reference. */
 export interface Ref {

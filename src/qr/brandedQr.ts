@@ -1,6 +1,6 @@
 import { encode } from 'uqr';
-import { SCENE_READY_LOGO } from './sceneReadyLogo';
-import type { BrandedQr, BrandedQrOptions, BrandedQrSvgOptions, QrLogoPlate } from './types';
+import { SCENE_READY_LOGO } from './sceneReadyLogo.js';
+import type { BrandedQr, BrandedQrOptions, BrandedQrSvgOptions, QrLogoPlate } from './types.js';
 
 /** The plate's default side, as a share of the symbol's side. */
 export const DEFAULT_LOGO_SCALE = 0.25;

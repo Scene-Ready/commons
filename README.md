@@ -175,10 +175,11 @@ Planned next, each behind its own entry point: `m2m` (API errors; client-credent
 ```sh
 npm install
 npm test            # Vitest: Node, plus the fake issuer and the outbox on real D1 in workerd
-npm run typecheck   # tsc over src and tests
+npm run typecheck   # tsc over src and tests; src also as Node resolves it (NodeNext)
 npm run lint        # ESLint; warnings fail
 npm run format      # Prettier (format:check in CI)
 npm run build       # dist/, as consumers get it
+npm run check:exports  # after build: imports every entry point from dist/ under plain Node
 ```
 
 ## Release

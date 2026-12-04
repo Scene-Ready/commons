@@ -35,7 +35,7 @@ await build({
     {
       name: 'posthog-next-to-the-starter',
       setup(b) {
-        b.onResolve({ filter: /^\.\/posthog$/ }, () => ({
+        b.onResolve({ filter: /^\.\/posthog\.js$/ }, () => ({
           path: './analytics-posthog.js',
           external: true,
         }));
