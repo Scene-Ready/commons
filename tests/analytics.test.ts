@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { scrubEvent, type AnalyticsEvent, type ScrubOptions } from '../src/analytics';
+import {
+  scrubEvent,
+  type Analytics,
+  type AnalyticsEvent,
+  type ScrubOptions,
+} from '../src/analytics';
+import { createFakeAnalytics } from '../src/analytics/testing';
 
 /**
  * `@scene-ready/commons/analytics`: the scrubber, the browser client and the
@@ -559,6 +565,55 @@ describe("the app's events, typed", () => {
 // rewritten in the browser, so record ids, Org slugs and Share link tokens never
 // leave it. Moved from rigprep-sim's `analyticsScrub.test.ts`; the path now
 // comes from the app's router (`pathTemplate`), not from rules in here.
+
+describe('the recording fake (analytics/testing)', () => {
+  /** The same calls an app makes, run against either client. */
+  function script(analytics: Analytics) {
+    analytics.pageview(navigate('/org'));
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    signedIn.capture('staff added', { source: 'import' });
+    signedIn.setOrganization('org_2');
+    signedIn.capture('schedule published');
+    signedIn.setOrganization(null);
+    signedIn.capture('staff added', { source: 'form' });
+    analytics.pageview(navigate('/schedules'));
+    signedIn.signOut();
+    signedIn.capture('schedule published');
+    analytics.pageview(navigate('/'));
+  }
+
+  it('records what the real client sends for the same calls', async () => {
+    const real = await startAt('/');
+    await becomeIdle();
+    script(real);
+    const fake = createFakeAnalytics<Events>();
+    script(fake);
+
+    const sentPageviews = posthog.sent
+      .filter((e) => e.event === '$pageview')
+      .map((e) => ({ url: e.properties.$current_url }));
+    const sentCaptures = posthog.sent
+      .filter((e) => !e.event.startsWith('$'))
+      .map((e) => ({
+        name: e.event,
+        props: e.properties.source === undefined ? {} : { source: e.properties.source },
+        organizationId:
+          (e.properties.$groups as Record<string, string> | undefined)?.organization ?? null,
+      }));
+    const identified = posthog.sent
+      .filter((e) => e.event === '$identify')
+      .map((e) => e.properties.distinct_id);
+
+    expect(fake.pageviews).toEqual(sentPageviews);
+    expect(fake.captures).toEqual(sentCaptures);
+    expect(identified).toEqual([SUBJECT]);
+    expect(fake.signOuts).toBe(1);
+    expect(fake.subject).toBeNull();
+    // Not compared by construction alone: the script did send something of each kind.
+    expect(sentPageviews).toHaveLength(3);
+    expect(sentCaptures.map((c) => c.organizationId)).toEqual([ORG, 'org_2', null]);
+  });
+});
 
 describe('scrubEvent: the URL that is sent', () => {
   it.each(ROUTES)('%s', (_name, path, sent) => {

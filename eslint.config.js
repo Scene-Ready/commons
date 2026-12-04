@@ -12,17 +12,24 @@ export default tseslint.config(
     linterOptions: { reportUnusedDisableDirectives: 'error' },
   },
   {
-    // oidc/testing is for apps' tests: no production entry point may reach it.
+    // oidc/testing and analytics/testing are for apps' tests: no production entry point may reach them.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/oidc/testing.ts'],
+    ignores: ['src/oidc/testing.ts', 'src/analytics/testing.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
             {
-              group: ['./testing', './testing.*', '**/oidc/testing', '**/oidc/testing.*'],
-              message: 'oidc/testing is test-only.',
+              group: [
+                './testing',
+                './testing.*',
+                '**/oidc/testing',
+                '**/oidc/testing.*',
+                '**/analytics/testing',
+                '**/analytics/testing.*',
+              ],
+              message: 'oidc/testing and analytics/testing are test-only.',
             },
             {
               group: ['posthog-js', 'posthog-js/*'],
