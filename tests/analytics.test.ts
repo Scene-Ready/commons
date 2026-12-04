@@ -356,6 +356,21 @@ describe('a public page, after a signed-in page load', () => {
     expect(sentNames()).toEqual(['$pageview', 'schedule published']);
     expect(posthog.sent[1].properties.$device_id).toBe('device-2');
   });
+
+  it('forgets the person when that page then signs in with none', async () => {
+    posthog.distinctId = SUBJECT;
+    posthog.identified = true;
+    posthog.groups = { organization: ORG };
+    const analytics = await startAt('/help');
+    analytics.pageview(window.location.href);
+    await becomeIdle();
+    analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'none' });
+    analytics.pageview(navigate('/org'));
+
+    expect(sentNames()).toEqual(['$pageview']);
+    expect(posthog.identified).toBe(false);
+    expect(posthog.groups).toEqual({});
+  });
 });
 
 describe('when PostHog is never loaded', () => {

@@ -83,10 +83,10 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
   const captures: RecordedCapture<E>[] = [];
   let session: Session | null = null;
   let signOuts = 0;
-  /** Who PostHog's cookie holds with no live sign-in, until a sign-out forgets them. */
-  let leftover = options.identifiedAs ?? null;
+  /** The person an earlier page load left in PostHog's cookie; a sign-in replaces or forgets them. */
+  let cookiePerson = options.identifiedAs ?? null;
 
-  /** As the real client: a signed-in person's claim, or anonymous page views on a public page. */
+  /** As the real client: a signed-in person's claim, or page views only on a public page. */
   const level = (): ConsentLevel => (session ? session.consent() : 'anonymous');
 
   return {
@@ -99,7 +99,7 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
       return session?.organizationId ?? null;
     },
     get person() {
-      if (!session) return leftover;
+      if (!session) return cookiePerson;
       return level() === 'identified' ? session.subject : null;
     },
     get signOuts() {
@@ -126,6 +126,7 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
         consent: signInOptions?.consent ?? (() => 'none'),
       };
       session = current;
+      cookiePerson = null;
       const active = () => session === current;
       return {
         setOrganization(id) {
@@ -143,7 +144,6 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
         signOut() {
           if (!active()) return;
           session = null;
-          leftover = null;
           signOuts += 1;
         },
       };

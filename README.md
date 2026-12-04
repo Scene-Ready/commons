@@ -112,7 +112,7 @@ const signedIn = analytics.signIn<Events>(session.userId, session.activeOrgId, {
 signedIn.capture('staff added', { source: 'import' }); // a misspelled name or property fails the type check
 ```
 
-A page that never calls `signIn`, such as a help article, keeps the person an earlier signed-in page load identified: their page views go to that person, with no reset, so the device id and session carry on. The person is forgotten on `signOut`, when the claim drops below `identified`, or when someone else signs in.
+A page that never calls `signIn`, such as a help article, keeps the person and Organization an earlier signed-in page load identified: their page views go to that person and group, with no reset, so the device id and session carry on. The person is forgotten on `signOut`, when the claim drops below `identified`, or when someone else signs in.
 
 Each event goes to `/ingest/` on the page's own host, which the forwarder deployed from `portal` answers. Only `via`, `utm_source`, `utm_medium`, `utm_campaign` and `keptQuery` stay in the sent URL; referrers are cut to their origin. Pass `debug: true` to log what would be sent.
 

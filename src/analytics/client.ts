@@ -39,7 +39,7 @@ export interface Analytics {
   /**
    * Counts a page view of `url` (normally `location.href`). Those before
    * PostHog loads are folded into one. With no `signIn`, they go to the person
-   * an earlier page load identified, if PostHog's cookie holds one.
+   * and group an earlier page load identified, if PostHog's cookie holds one.
    */
   pageview(url: string, extra?: PageviewExtra): void;
   /**
