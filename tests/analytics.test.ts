@@ -8,6 +8,7 @@ import {
   scrubEvent,
   type Analytics,
   type AnalyticsEvent,
+  type ConsentLevel,
   type ScrubOptions,
 } from '../src/analytics';
 import { createFakeAnalytics } from '../src/analytics/testing';
@@ -567,10 +568,14 @@ describe("the app's events, typed", () => {
 // comes from the app's router (`pathTemplate`), not from rules in here.
 
 describe('the recording fake (analytics/testing)', () => {
-  /** The same calls an app makes, run against either client. */
-  function script(analytics: Analytics) {
+  /**
+   * The same calls an app makes, run against either client. The paths have no
+   * ids, so the scrubbed URL the real client sends is the URL as passed, which
+   * the fake records unscrubbed.
+   */
+  function script(analytics: Analytics, consent: ConsentLevel) {
     analytics.pageview(navigate('/org'));
-    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => consent });
     signedIn.capture('staff added', { source: 'import' });
     signedIn.setOrganization('org_2');
     signedIn.capture('schedule published');
@@ -582,36 +587,61 @@ describe('the recording fake (analytics/testing)', () => {
     analytics.pageview(navigate('/'));
   }
 
-  it('records what the real client sends for the same calls', async () => {
+  /** What the app passed to `capture`: the sent properties less what the client and posthog-js add. */
+  function appProps(properties: Record<string, unknown>) {
+    return Object.fromEntries(
+      Object.entries(properties).filter(
+        ([key]) => !key.startsWith('$') && key !== 'distinct_id' && key !== 'app',
+      ),
+    );
+  }
+
+  it.each<[ConsentLevel, number, number]>([
+    ['identified', 3, 3],
+    ['anonymous', 3, 0],
+    ['none', 2, 0],
+  ])(
+    'at %s, records what the real client sends for the same calls',
+    async (level, views, actions) => {
+      const real = await startAt('/');
+      await becomeIdle();
+      script(real, level);
+      const fake = createFakeAnalytics<Events>();
+      script(fake, level);
+
+      const sentPageviews = posthog.sent
+        .filter((e) => e.event === '$pageview')
+        .map((e) => ({ url: e.properties.$current_url }));
+      const sentCaptures = posthog.sent
+        .filter((e) => !e.event.startsWith('$'))
+        .map((e) => ({
+          name: e.event,
+          props: appProps(e.properties),
+          organizationId:
+            (e.properties.$groups as Record<string, string> | undefined)?.organization ?? null,
+        }));
+
+      expect(fake.pageviews).toEqual(sentPageviews);
+      expect(fake.captures).toEqual(sentCaptures);
+      // The script did send something to compare, and signed out on both sides.
+      expect(sentPageviews).toHaveLength(views);
+      expect(sentCaptures).toHaveLength(actions);
+      expect(fake.signOuts).toBe(1);
+      expect(fake.subject).toBeNull();
+      expect(posthog.sent.at(-1)?.properties.distinct_id).not.toBe(SUBJECT);
+    },
+  );
+
+  it('records the subject the real client identifies by', async () => {
     const real = await startAt('/');
     await becomeIdle();
-    script(real);
+    real.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
     const fake = createFakeAnalytics<Events>();
-    script(fake);
+    fake.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
 
-    const sentPageviews = posthog.sent
-      .filter((e) => e.event === '$pageview')
-      .map((e) => ({ url: e.properties.$current_url }));
-    const sentCaptures = posthog.sent
-      .filter((e) => !e.event.startsWith('$'))
-      .map((e) => ({
-        name: e.event,
-        props: e.properties.source === undefined ? {} : { source: e.properties.source },
-        organizationId:
-          (e.properties.$groups as Record<string, string> | undefined)?.organization ?? null,
-      }));
-    const identified = posthog.sent
-      .filter((e) => e.event === '$identify')
-      .map((e) => e.properties.distinct_id);
-
-    expect(fake.pageviews).toEqual(sentPageviews);
-    expect(fake.captures).toEqual(sentCaptures);
-    expect(identified).toEqual([SUBJECT]);
-    expect(fake.signOuts).toBe(1);
-    expect(fake.subject).toBeNull();
-    // Not compared by construction alone: the script did send something of each kind.
-    expect(sentPageviews).toHaveLength(3);
-    expect(sentCaptures.map((c) => c.organizationId)).toEqual([ORG, 'org_2', null]);
+    const identified = posthog.sent.filter((e) => e.event === '$identify');
+    expect(identified.map((e) => e.properties.distinct_id)).toEqual([fake.subject]);
+    expect(fake.subject).toBe(SUBJECT);
   });
 });
 

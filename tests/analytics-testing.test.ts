@@ -27,46 +27,6 @@ describe('createFakeAnalytics', () => {
     ]);
   });
 
-  it('records the sign-in subject and each capture with its properties and Organization', () => {
-    const analytics = createFakeAnalytics<Events>();
-    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
-    signedIn.capture('staff added', { source: 'form' });
-    signedIn.capture('schedule published');
-
-    expect(analytics.subject).toBe(SUBJECT);
-    expect(analytics.organizationId).toBe(ORG);
-    expect(analytics.captures).toEqual([
-      { name: 'staff added', props: { source: 'form' }, organizationId: ORG },
-      { name: 'schedule published', props: {}, organizationId: ORG },
-    ]);
-    expect(analytics.capturesOf('staff added')).toEqual([{ source: 'form' }]);
-  });
-
-  it('records Org follow: later captures count for the new Organization', () => {
-    const analytics = createFakeAnalytics<Events>();
-    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
-    signedIn.setOrganization('org_2');
-    signedIn.capture('schedule published');
-    signedIn.setOrganization(null);
-    signedIn.capture('schedule published');
-
-    expect(analytics.organizationId).toBeNull();
-    expect(analytics.captures.map((c) => c.organizationId)).toEqual(['org_2', null]);
-  });
-
-  it('records sign-out, after which the handle does nothing', () => {
-    const analytics = createFakeAnalytics<Events>();
-    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
-    signedIn.signOut();
-    signedIn.capture('schedule published');
-    signedIn.setOrganization('org_2');
-
-    expect(analytics.signOuts).toBe(1);
-    expect(analytics.subject).toBeNull();
-    expect(analytics.organizationId).toBeNull();
-    expect(analytics.captures).toEqual([]);
-  });
-
   it('keeps only the latest sign-in live', () => {
     const analytics = createFakeAnalytics<Events>();
     const first = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
@@ -79,34 +39,31 @@ describe('createFakeAnalytics', () => {
     expect(analytics.captures).toEqual([]);
   });
 
-  it('records only what the consent level allows, read at each call, as the real client sends', () => {
-    const analytics = createFakeAnalytics<Events>({ distinctId: 'anon-1' });
-    let level: 'identified' | 'anonymous' | 'none' = 'none';
-    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => level });
-    analytics.pageview('https://platform.sceneready.app/a');
-    signedIn.capture('schedule published');
-    expect(analytics.distinctId()).toBeNull();
-
-    level = 'anonymous';
-    analytics.pageview('https://platform.sceneready.app/b');
-    signedIn.capture('schedule published');
-    expect(analytics.distinctId()).toBe('anon-1');
-
-    level = 'identified';
-    signedIn.capture('schedule published');
-
-    expect(analytics.pageviews.map((p) => p.url)).toEqual(['https://platform.sceneready.app/b']);
-    expect(analytics.captures).toHaveLength(1);
-  });
-
-  it('sends nothing for a signed-in person without consent, as the real client', () => {
+  it('keeps the subject and Organization the app set, at any consent level', () => {
     const analytics = createFakeAnalytics<Events>();
     analytics.signIn<Events>(SUBJECT, ORG).capture('schedule published');
-    analytics.pageview('https://platform.sceneready.app/');
 
     expect(analytics.subject).toBe(SUBJECT);
-    expect(analytics.pageviews).toEqual([]);
+    expect(analytics.organizationId).toBe(ORG);
     expect(analytics.captures).toEqual([]);
+  });
+
+  it('answers the chosen distinct id while the level allows sending', () => {
+    const analytics = createFakeAnalytics<Events>({ distinctId: 'anon-1' });
+    expect(analytics.distinctId()).toBe('anon-1');
+    analytics.signIn<Events>(SUBJECT, ORG);
+    expect(analytics.distinctId()).toBeNull();
+    expect(createFakeAnalytics().distinctId()).toBeNull();
+  });
+
+  it("answers one action's properties", () => {
+    const analytics = createFakeAnalytics<Events>();
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    signedIn.capture('staff added', { source: 'form' });
+    signedIn.capture('schedule published');
+    signedIn.capture('staff added', { source: 'import' });
+
+    expect(analytics.capturesOf('staff added')).toEqual([{ source: 'form' }, { source: 'import' }]);
   });
 
   it("is typed from the app's events map", () => {

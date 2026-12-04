@@ -5,6 +5,12 @@
  * the Organization and the key actions the real client would send, under the
  * same consent rules, so tests assert on them without mocking PostHog.
  *
+ * It records what the app passed: page-view URLs unscrubbed, each page view on
+ * its own (the real client folds those before PostHog loads into one), and
+ * `subject` and `organizationId` as the app set them, whatever the consent
+ * level. Whether the real client then scrubs and sends them is `analytics`'s
+ * concern, tested there.
+ *
  * Not part of the production export: nothing in `analytics` imports it.
  */
 
@@ -40,9 +46,9 @@ export interface FakeAnalytics<E extends EventsOf<E> = AnalyticsEvents> extends 
   readonly captures: readonly RecordedCapture<E>[];
   /** The properties of each `name` captured, in order. */
   capturesOf<N extends keyof E & string>(name: N): E[N][];
-  /** The signed-in person's subject, as passed to `signIn`; `null` before and after sign-out. */
+  /** The signed-in person's subject, as passed to `signIn`, at any consent level; `null` before and after sign-out. */
   readonly subject: string | null;
-  /** The Active Org as `signIn` and `setOrganization` last set it; `null` when signed out. */
+  /** The Active Org as `signIn` and `setOrganization` last set it, at any consent level; `null` when signed out. */
   readonly organizationId: string | null;
   /** How many times a live handle signed out. */
   readonly signOuts: number;
@@ -110,6 +116,7 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
             name,
             props: { ...(props as Record<string, string> | undefined) },
             organizationId: current.organizationId,
+            // `Analytics.signIn` is generic per call, so `F` can't be tied to the fake's `E`: apps pass the same map to both.
           } as unknown as RecordedCapture<E>);
         },
         signOut() {
