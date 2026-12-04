@@ -557,40 +557,27 @@ describe('signing out', () => {
 });
 
 describe('a page load that finds nobody signed in', () => {
-  it("forgets the person, the group and the cookie's ids an earlier page load identified", async () => {
-    posthog.distinctId = SUBJECT;
-    posthog.identified = true;
-    posthog.groups = { organization: ORG };
-    const analytics = await startAt('/org');
-    await becomeIdle();
-    analytics.signedOut();
-    analytics.pageview(window.location.href);
+  it.each(['after', 'before'])(
+    "forgets the person, the group and the cookie's ids an earlier page load identified, %s PostHog loaded",
+    async (when) => {
+      posthog.distinctId = SUBJECT;
+      posthog.identified = true;
+      posthog.groups = { organization: ORG };
+      const analytics = await startAt('/org');
+      if (when === 'after') await becomeIdle();
+      analytics.signedOut();
+      analytics.pageview(window.location.href);
+      await becomeIdle();
 
-    expect(sentNames()).toEqual(['$pageview']);
-    const pageview = posthog.sent[0];
-    expect(pageview.properties.distinct_id).not.toBe(SUBJECT);
-    expect(pageview.properties.$device_id).not.toBe('device-2');
-    expect(pageview.properties).not.toHaveProperty('$groups');
-    expect(pageview.properties.app).toBe('sceneready');
-    expect(analytics.distinctId()).not.toBe(SUBJECT);
-  });
-
-  it('before PostHog loaded, forgets them as it loads', async () => {
-    posthog.distinctId = SUBJECT;
-    posthog.identified = true;
-    posthog.groups = { organization: ORG };
-    const analytics = await startAt('/org');
-    analytics.signedOut();
-    analytics.pageview(window.location.href);
-    await becomeIdle();
-
-    expect(sentNames()).toEqual(['$pageview']);
-    const pageview = posthog.sent[0];
-    expect(pageview.properties.distinct_id).not.toBe(SUBJECT);
-    expect(pageview.properties.$device_id).not.toBe('device-2');
-    expect(pageview.properties).not.toHaveProperty('$groups');
-    expect(analytics.distinctId()).not.toBe(SUBJECT);
-  });
+      expect(sentNames()).toEqual(['$pageview']);
+      const pageview = posthog.sent[0];
+      expect(pageview.properties.distinct_id).not.toBe(SUBJECT);
+      expect(pageview.properties.$device_id).not.toBe('device-2');
+      expect(pageview.properties).not.toHaveProperty('$groups');
+      expect(pageview.properties.app).toBe('sceneready');
+      expect(analytics.distinctId()).not.toBe(SUBJECT);
+    },
+  );
 
   it('keeps the device of a visitor no page load identified', async () => {
     const analytics = await startAt('/');
