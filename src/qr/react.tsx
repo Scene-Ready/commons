@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from 'react';
-import { brandedQr, logoTransform, plateRadius, qrPathData } from './brandedQr';
-import type { BrandedQrOptions } from './types';
+import { brandedQr, logoTransform, plateRadius, qrPathData } from './brandedQr.js';
+import type { BrandedQrOptions } from './types.js';
 
 export interface QrCodeProps extends BrandedQrOptions {
   /** The text to encode, usually a link. */

@@ -5,7 +5,7 @@
  * idle; with Do Not Track, Global Privacy Control or no key it never loads.
  */
 
-import { createAnalytics, OFF, type Analytics, type AnalyticsOptions } from './client';
+import { createAnalytics, OFF, type Analytics, type AnalyticsOptions } from './client.js';
 
 export type {
   Analytics,
@@ -15,8 +15,8 @@ export type {
   EventsOf,
   PageviewExtra,
   SignedInAnalytics,
-} from './client';
-export { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub';
+} from './client.js';
+export { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub.js';
 
 /** The browser globals the client reads; absent on the server and in Workers. */
 interface BrowserGlobals {
@@ -40,7 +40,7 @@ export function startAnalytics(options: AnalyticsOptions): Analytics {
   const window = browserGlobals.window;
   if (!window) return OFF;
   started ??= createAnalytics(options, {
-    loadPostHog: async () => (await import('./posthog')).default,
+    loadPostHog: async () => (await import('./posthog.js')).default,
     pageUrl: () => window.location.href,
     declined: declinedByBrowser(),
     whenIdle: (run) => {

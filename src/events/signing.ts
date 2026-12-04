@@ -1,4 +1,4 @@
-import { validateEvent, type EventEnvelope } from './envelope';
+import { validateEvent, type EventEnvelope } from './envelope.js';
 
 /**
  * Signed delivery, the same scheme as auth's webhooks: an HMAC-SHA256 over

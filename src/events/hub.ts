@@ -1,4 +1,4 @@
-import { validateEvent, type EventDraft, type EventEnvelope, type Validation } from './envelope';
+import { validateEvent, type EventDraft, type EventEnvelope, type Validation } from './envelope.js';
 
 /**
  * What the Hub answers a `publish` with. `ok: true` means the event is in its

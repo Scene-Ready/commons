@@ -25,7 +25,7 @@ import type {
   EventsOf,
   PageviewExtra,
   SignedInAnalytics,
-} from './client';
+} from './client.js';
 
 export interface FakeAnalyticsOptions {
   /** What `distinctId()` answers while the level allows sending. Defaults to `null`, as before PostHog loads. */

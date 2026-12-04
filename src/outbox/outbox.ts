@@ -1,5 +1,10 @@
-import { validateDraft, type EventDraft, type EventsHub, type PublishResult } from '../events';
-import { nextAttemptAt } from './backoff';
+import {
+  validateDraft,
+  type EventDraft,
+  type EventsHub,
+  type PublishResult,
+} from '../events/index.js';
+import { nextAttemptAt } from './backoff.js';
 
 /**
  * The part of D1's prepared statement the outbox calls. Structural, so commons

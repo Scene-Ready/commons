@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.16.1 — 2026-12-04
+
+- Every entry point now loads under plain Node, not just through a bundler (commons#70). The built `refs`, `events`, `qr`, `qr/react`, `outbox`, `oidc` and `analytics` imported their own files without a `.js` extension, which Node's ESM loader refuses, so an app's SSR or prerender step that hands `node_modules` to Node failed with `ERR_MODULE_NOT_FOUND`. Apps that worked around it with Vite's `ssr.noExternal: ['@scene-ready/commons']` can drop that line. `src` is now typechecked as `NodeNext`, and CI imports every entry point from `dist/` under Node (`npm run check:exports`). No API change.
+
 ## 0.16.0 — 2026-12-04
 
 - `analytics`: **Breaking** `Analytics` gains `signedOut()`, for a page load whose session check finds nobody signed in, such as after a sign-out in another app or an expired session (commons#68). It forgets a person and group an earlier page load identified, and the cookie's ids, device id included, as `signOut` does, before or after PostHog has loaded, and ends a `signIn` made on the same page load. A visitor no page load identified keeps their device id. A page that never calls it keeps the person, as since commons#64. Code that implements `Analytics` itself now adds `signedOut`.

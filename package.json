@@ -1,6 +1,6 @@
 {
   "name": "@scene-ready/commons",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract, OIDC sign-in and claims, product analytics.",
   "private": true,
   "license": "UNLICENSED",
@@ -78,8 +78,9 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-analytics.js",
+    "check:exports": "node scripts/check-exports.js",
     "prepare": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tests/d1/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.build.json --noEmit && tsc -p tests/d1/tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

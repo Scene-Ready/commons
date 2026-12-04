@@ -4,8 +4,8 @@
  * browser is idle, so apps never install posthog-js and pages never wait on it.
  */
 
-import posthog from 'posthog-js/dist/module.slim.no-external';
-import type { PostHogClient } from './client';
+import { posthog } from 'posthog-js/dist/module.slim.no-external.js';
+import type { PostHogClient } from './client.js';
 
 const client: PostHogClient = posthog;
 export default client;

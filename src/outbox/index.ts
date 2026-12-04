@@ -4,7 +4,7 @@
  * `sendPending`, and send again from a cron with `sweepOutbox`. See
  * docs/contracts/event-standard.md (Publishing) and ADR-0006.
  */
-export { nextAttemptAt } from './backoff';
+export { nextAttemptAt } from './backoff.js';
 export {
   listRejected,
   listStuck,
@@ -19,5 +19,5 @@ export {
   type RejectedEvent,
   type SendResult,
   type StuckEvent,
-} from './outbox';
-export { OUTBOX_SCHEMA_VERSION } from './schema';
+} from './outbox.js';
+export { OUTBOX_SCHEMA_VERSION } from './schema.js';
