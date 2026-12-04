@@ -29,17 +29,29 @@ function renderDialog(props: Partial<FeedbackDialogProps> = {}) {
       {...props}
     />,
   );
-  return { ...utils, onSubmit, onOpenChange, user: userEvent.setup() };
+  // applyAccept: false, as a user switching the file picker to "All files" can.
+  return { ...utils, onSubmit, onOpenChange, user: userEvent.setup({ applyAccept: false }) };
 }
 
 /** What the app's route would decode from the form `onSubmit` received. */
 async function decoded(form: FormData): Promise<FeedbackPayload> {
+  return (await decodedWithFiles(form)).payload;
+}
+
+async function decodedWithFiles(form: FormData) {
   const result = await decodeFeedbackForm(
     new Request('https://platform.sceneready.app/api/feedback', { method: 'POST', body: form }),
   );
   if (!result.ok) throw new Error(result.message);
-  return result.payload;
+  return {
+    payload: result.payload,
+    files: await Promise.all(
+      result.files.map(async (file) => [file.name, file.type, await file.text()]),
+    ),
+  };
 }
+
+const png = (name: string, bytes = 'png bytes') => new File([bytes], name, { type: 'image/png' });
 
 async function fillIn(
   user: ReturnType<typeof userEvent.setup>,
@@ -334,6 +346,99 @@ describe('FeedbackDialog', () => {
   });
 });
 
+describe('FeedbackDialog attachments', () => {
+  const attachments = () => screen.getByLabelText('Attachments') as HTMLInputElement;
+
+  it('has a labelled file input that accepts only the types the Worker takes', () => {
+    renderDialog();
+
+    expect(attachments().type).toBe('file');
+    expect(attachments().accept).toBe('image/png,image/jpeg,image/webp,application/pdf');
+    expect(attachments().multiple).toBe(true);
+  });
+
+  it('refuses a GIF, an 11 MB PNG and a fourth file, naming each, and never sends them', async () => {
+    const { user, onSubmit } = renderDialog();
+    await fillIn(user);
+
+    await user.upload(attachments(), [
+      new File(['gif'], 'spinner.gif', { type: 'image/gif' }),
+      new File([new Uint8Array(11 * 1024 * 1024)], 'huge.png', { type: 'image/png' }),
+      png('one.png'),
+      png('two.png'),
+      png('three.png'),
+      png('four.png'),
+    ]);
+
+    const field = attachments().closest('div')!;
+    expect(field.textContent).toContain("spinner.gif isn't a PNG, JPEG, WebP or PDF.");
+    expect(field.textContent).toContain('huge.png is over 10 MB.');
+    expect(field.textContent).toContain("four.png wasn't added: attach at most 3 files.");
+    expect(screen.getByRole('button', { name: 'Remove one.png' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove four.png' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const sent = await decodedWithFiles(onSubmit.mock.calls[0]![0]);
+    expect(sent.files.map(([name]) => name)).toEqual(['one.png', 'two.png', 'three.png']);
+  });
+
+  it('keeps the text and the other files when a file is refused, and removes a file by its named control', async () => {
+    const { user } = renderDialog();
+    await fillIn(user);
+    await user.upload(attachments(), [png('one.png'), png('two.png')]);
+    await user.upload(attachments(), [new File(['gif'], 'spinner.gif', { type: 'image/gif' })]);
+
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(
+      'The roster spins forever.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Remove one.png' }));
+
+    expect(screen.queryByRole('button', { name: 'Remove one.png' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove two.png' })).toBeTruthy();
+  });
+
+  it('re-sends the same files under the same id on a retry after a rejected send', async () => {
+    const { user, onSubmit } = renderDialog();
+    onSubmit.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await fillIn(user);
+    await user.upload(attachments(), [png('roster.png', 'first'), png('shift.png', 'second')]);
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const [first, retry] = await Promise.all(
+      onSubmit.mock.calls.map(([form]) => decodedWithFiles(form)),
+    );
+    expect(first!.files).toEqual([
+      ['roster.png', 'image/png', 'first'],
+      ['shift.png', 'image/png', 'second'],
+    ]);
+    expect(retry!.files).toEqual(first!.files);
+    expect(retry!.payload.clientSubmissionId).toBe(first!.payload.clientSubmissionId);
+  });
+
+  it('starts the next draft with no files after a successful send', async () => {
+    const { user, onSubmit } = renderDialog();
+    await fillIn(user);
+    await user.upload(attachments(), [png('roster.png')]);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    await fillIn(user, 'Second thought.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect((await decodedWithFiles(onSubmit.mock.calls[1]![0])).files).toEqual([]);
+  });
+
+  it('shows the sensitive-data warning next to the attachments field', () => {
+    renderDialog();
+
+    const field = attachments().closest('div')!;
+    expect(field.textContent).toMatch(/don't include patient or incident details/i);
+  });
+});
+
 describe('FeedbackDialog styling', () => {
   const source = readFileSync('src/feedback/react.tsx', 'utf8'); // vitest runs from the repo root;
   const classes = [...source.matchAll(/className="([^"]*)"/g)].flatMap((match) =>
@@ -346,8 +451,10 @@ describe('FeedbackDialog styling', () => {
   });
 
   it('uses semantic tokens only: no primitive colours, hex values, pixel literals or dark: overrides', () => {
+    // A palette step (`bg-navy-700`, `text-neutral-500`) or white/black. Semantic names that share a
+    // palette's first word, such as `bg-neutral-surface`, are not steps.
     const primitive =
-      /(^|:)(bg|text|border|outline|ring|accent|fill|stroke|from|to|via|divide|placeholder|caret|decoration|shadow)-(white|navy|red|gray|slate|zinc|neutral|stone|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(\b|-|\/)/;
+      /(^|:)(bg|text|border|outline|ring|accent|fill|stroke|from|to|via|divide|placeholder|caret|decoration|shadow)-((white|black)(\/|$)|(navy|red|gray|slate|zinc|neutral|stone|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d)/;
     // BRANDING.md §9.2 Modals: the overlay is black at 50%. It is the one colour with no semantic token.
     const allowed = new Set(['backdrop:bg-black/50']);
     const offending = classes.filter(
@@ -372,7 +479,9 @@ describe('FeedbackDialog styling', () => {
     for (const control of Array.from(controls)) {
       const name = control.getAttribute('aria-label') ?? control.textContent ?? control.id;
       // A radio or checkbox's 44 px target is its whole label; the input itself carries the ring.
-      const target = control.matches('input') ? control.closest('label')! : control;
+      const target = control.matches('[type=radio], [type=checkbox]')
+        ? control.closest('label')!
+        : control;
       expect(target.className, name).toMatch(/\b(min-h-11|size-11)\b/);
       expect(control.className, name).toContain('focus-visible:outline-focus-ring');
     }
