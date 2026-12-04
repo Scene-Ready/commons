@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, and product analytics. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, product analytics, and sending feedback. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Runs in           |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -17,6 +17,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics`         | Product analytics (home ADR 0004): `startAnalytics`, anonymous until `signIn`, which sends what auth's `analytics` claim allows; `scrubEvent`, the scrubber every event passes through. Loads a bundled posthog-js when the browser is idle, never with Do Not Track, Global Privacy Control or no key. `scene-ready-analytics-assets <dir>` copies a prebuilt copy for sites with no bundler                                                                                                 | browser           |
 | `@scene-ready/commons/analytics/testing` | For apps' tests only: `createFakeAnalytics`, a recording fake of the analytics client: the page views and key actions the real client would send under the same consent rules, and the signed-in subject, Organization and sign-outs the app set                                                                                                                                                                                                                                              | anywhere          |
 | `@scene-ready/commons/analytics/worker`  | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                       | Workers, browsers |
+| `@scene-ready/commons/feedback`          | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types and `FEEDBACK_MESSAGE_MAX_LENGTH`                                                                                                                                                                                   | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -164,11 +165,49 @@ ctx.waitUntil(
 );
 ```
 
+### Send feedback
+
+Feedback goes browser → your app's route → the feedback Worker. To integrate:
+
+1. Declare the service binding in the prod environment only, so dev builds have none and get `unavailable`: `"services": [{ "binding": "FEEDBACK", "service": "feedback", "entrypoint": "Intake" }]`.
+2. Declare `"version_metadata": { "binding": "CF_VERSION_METADATA" }`.
+3. Add `https://feedback.sceneready.app` to the oidc client's `resources`, so the access token from sign-in is a JWT the feedback Worker accepts. `accessToken` must be that token: an opaque token, or a JWT for your app's API only, comes back `unauthorized`, and ID tokens are never accepted.
+4. Add a server route. The browser posts `encodeFeedbackForm(payload)` to it; the route reads the token and the user's active org from your own session:
+
+```ts
+import { decodeFeedbackForm, submitFeedback } from '@scene-ready/commons/feedback';
+
+app.post('/api/feedback', async (c) => {
+  const session = await getSession(c); // your app's own session
+  if (!session)
+    return c.json({ ok: false, error: 'unauthorized', message: 'Sign in to send feedback.' }, 401);
+  const form = await decodeFeedbackForm(c.req.raw);
+  if (!form.ok) return c.json(form, 400);
+  const result = await submitFeedback({
+    binding: c.env.FEEDBACK, // undefined in dev: the result is `unavailable`
+    accessToken: session.tokens.accessToken,
+    request: c.req.raw,
+    versionMetadata: c.env.CF_VERSION_METADATA,
+    snapshot: session.org && {
+      orgId: session.org.id,
+      orgName: session.org.name,
+      plan: session.org.plan ?? null,
+      orgRole: session.org.role ?? null,
+      jobRole: session.jobRole ?? null,
+    },
+    payload: form.payload, // form.files waits for attachments (commons#72)
+  });
+  return c.json(result); // the HTTP status for each `error` is your app's choice
+});
+```
+
+Show `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; the helper doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
+
 ## What belongs here
 
 A module belongs in commons when **two or more apps use it**, it holds **no app's domain logic**, and it holds **no state of its own** (a table it defines is the app's, in the app's database, migrated by the app; [ADR-0005](docs/adr/0005-modules-may-define-app-owned-tables.md); an in-memory cache of what it can fetch again is not state; [ADR-0008](docs/adr/0008-oidc-claim-types-in-commons-storage-in-apps.md)). Each app keeps its own bindings, secrets and configuration; nothing here reads an environment variable. Everything else stays in the app.
 
-Planned next, each behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`), `outbox/do` (the outbox for Durable Objects) and `feedback` (the feedback server helper, with the dialog at `feedback/react`, per the feedback repo's spec 002).
+Planned next, each behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`), `outbox/do` (the outbox for Durable Objects) and `feedback/react` (the feedback dialog, per the feedback repo's spec 002).
 
 ## Develop
 

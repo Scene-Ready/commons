@@ -1,7 +1,7 @@
 {
   "name": "@scene-ready/commons",
-  "version": "0.16.1",
-  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract, OIDC sign-in and claims, product analytics.",
+  "version": "0.17.0",
+  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract, OIDC sign-in and claims, product analytics, feedback.",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -61,6 +61,10 @@
     "./analytics/worker": {
       "types": "./dist/analytics/worker.d.ts",
       "default": "./dist/analytics/worker.js"
+    },
+    "./feedback": {
+      "types": "./dist/feedback/index.d.ts",
+      "default": "./dist/feedback/index.js"
     },
     "./package.json": "./package.json"
   },
