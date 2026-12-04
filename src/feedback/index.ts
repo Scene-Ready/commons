@@ -14,6 +14,20 @@
 /** The longest `message` the feedback Worker accepts. The Worker enforces it; the helper doesn't. */
 export const FEEDBACK_MESSAGE_MAX_LENGTH = 10_000;
 
+/** At most this many files per submission. The Worker enforces it; the dialog refuses a file over it. */
+export const FEEDBACK_MAX_FILES = 3;
+
+/** The largest file the Worker accepts, in bytes: 10 MB. */
+export const FEEDBACK_MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+/** The file types the Worker accepts. */
+export const FEEDBACK_FILE_TYPES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+] as const;
+
 export type FeedbackType = 'bug' | 'feature_request' | 'question' | 'praise' | 'complaint';
 
 /** The user's active org as the App's server-side session sees it. */
@@ -36,6 +50,15 @@ export interface FeedbackContext {
   viewport: string;
 }
 
+/** One file, as `Intake.submit` takes it: a byte stream, so files don't count toward the RPC message limit. */
+export interface FeedbackAttachment {
+  filename: string;
+  contentType: string;
+  /** The file's size, in bytes. */
+  bytes: number;
+  body: ReadableStream<Uint8Array>;
+}
+
 /** One submission, as `Intake.submit` takes it. */
 export interface FeedbackSubmission {
   /** Made per submission and reused on retry, so the Worker can dedupe. */
@@ -47,10 +70,12 @@ export interface FeedbackSubmission {
   contactConsent: boolean;
   context: FeedbackContext;
   snapshot: FeedbackSnapshot | null;
+  /** Absent when there are no files. */
+  attachments?: FeedbackAttachment[];
 }
 
 /** The part the browser sends: a submission without the fields the App's server fills in. */
-export type FeedbackPayload = Omit<FeedbackSubmission, 'snapshot' | 'context'> & {
+export type FeedbackPayload = Omit<FeedbackSubmission, 'snapshot' | 'context' | 'attachments'> & {
   context: Omit<FeedbackContext, 'userAgent' | 'workerVersionId'>;
 };
 
@@ -87,6 +112,8 @@ export interface SubmitFeedbackOptions {
   snapshot: FeedbackSnapshot | null;
   /** What the browser sent, as `decodeFeedbackForm` returned it. */
   payload: FeedbackPayload;
+  /** The files `decodeFeedbackForm` returned. Not checked here: the Worker answers `too_large` or `unsupported_type`. */
+  files?: File[];
 }
 
 const UNAVAILABLE_MESSAGE = "Sending feedback isn't available in this environment.";
@@ -96,17 +123,31 @@ const UNAVAILABLE_MESSAGE = "Sending feedback isn't available in this environmen
  * Doesn't validate: the Worker does, and owns the error messages.
  */
 export async function submitFeedback(options: SubmitFeedbackOptions): Promise<FeedbackResult> {
-  const { binding, accessToken, request, versionMetadata, snapshot, payload } = options;
+  const { binding, accessToken, request, versionMetadata, snapshot, payload, files = [] } = options;
   if (!binding) return { ok: false, error: 'unavailable', message: UNAVAILABLE_MESSAGE };
+  // Only the payload's own fields: the app's server alone sets the snapshot and attachments.
+  const { clientSubmissionId, type, message, blocking, contactConsent, context } = payload;
   const submission: FeedbackSubmission = {
-    ...payload,
+    clientSubmissionId,
+    type,
+    message,
+    blocking,
+    contactConsent,
     context: {
-      ...payload.context,
+      ...context,
       userAgent: request.headers.get('User-Agent') ?? '',
       workerVersionId: versionMetadata?.id ?? null,
     },
     snapshot,
   };
+  if (files.length > 0) {
+    submission.attachments = files.map((file) => ({
+      filename: file.name,
+      contentType: file.type,
+      bytes: file.size,
+      body: file.stream(),
+    }));
+  }
   return binding.submit(accessToken, submission);
 }
 

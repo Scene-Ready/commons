@@ -109,6 +109,70 @@ describe('submitFeedback', () => {
     expect(submission.context.workerVersionId).toBeNull();
   });
 
+  it('forwards each file as an attachment whose body streams back its bytes', async () => {
+    const { binding, calls } = stubBinding({ ok: true, id: 'fb_125' });
+    const screenshot = new File(['png bytes'], 'roster.png', { type: 'image/png' });
+    const report = new File(['%PDF-1.7 report'], 'shift.pdf', { type: 'application/pdf' });
+
+    await submitFeedback({
+      binding,
+      accessToken: 'jwt-for-feedback',
+      request,
+      versionMetadata: undefined,
+      snapshot: null,
+      payload,
+      files: [screenshot, report],
+    });
+
+    const attachments = calls[0]!.submission.attachments!;
+    expect(
+      attachments.map(({ filename, contentType, bytes }) => ({ filename, contentType, bytes })),
+    ).toEqual([
+      { filename: 'roster.png', contentType: 'image/png', bytes: 9 },
+      { filename: 'shift.pdf', contentType: 'application/pdf', bytes: 15 },
+    ]);
+    expect(await new Response(attachments[0]!.body).text()).toBe('png bytes');
+    expect(await new Response(attachments[1]!.body).text()).toBe('%PDF-1.7 report');
+  });
+
+  it.each([
+    ['no files', undefined],
+    ['an empty list', []],
+  ])('sends no attachments key with %s', async (_, files) => {
+    const { binding, calls } = stubBinding({ ok: true, id: 'fb_126' });
+
+    await submitFeedback({
+      binding,
+      accessToken: 'jwt-for-feedback',
+      request,
+      versionMetadata: undefined,
+      snapshot: null,
+      payload,
+      files,
+    });
+
+    expect('attachments' in calls[0]!.submission).toBe(false);
+  });
+
+  it('ignores an attachments key the browser put on the payload', async () => {
+    const { binding, calls } = stubBinding({ ok: true, id: 'fb_127' });
+    const forged = {
+      ...payload,
+      attachments: [{ filename: 'x.png', bytes: 1 }],
+    } as FeedbackPayload;
+
+    await submitFeedback({
+      binding,
+      accessToken: 'jwt-for-feedback',
+      request,
+      versionMetadata: undefined,
+      snapshot: null,
+      payload: forged,
+    });
+
+    expect('attachments' in calls[0]!.submission).toBe(false);
+  });
+
   it("returns the binding's refusal unchanged", async () => {
     const refused: FeedbackResult = {
       ok: false,
