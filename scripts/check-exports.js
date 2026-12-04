@@ -15,7 +15,8 @@ for (const entry of entries) {
   try {
     await import(specifier);
   } catch (error) {
-    failures.push(`${specifier}: ${error.code ?? error.name}: ${error.message.split('\n')[0]}`);
+    const first = String(error?.message ?? error).split('\n')[0];
+    failures.push(`${specifier}: ${error?.code ?? error?.name ?? 'Error'}: ${first}`);
   }
 }
 
