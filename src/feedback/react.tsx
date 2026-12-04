@@ -60,15 +60,29 @@ function errorsIn(draft: Draft): { type: string | null; message: string | null }
   };
 }
 
-const ACCEPTED: readonly string[] = FEEDBACK_FILE_TYPES;
+// Widened to string[] so a File's arbitrary `type` can be looked up in it.
+const ACCEPTED_TYPES: readonly string[] = FEEDBACK_FILE_TYPES;
+
+const TYPE_NAMES: Record<(typeof FEEDBACK_FILE_TYPES)[number], string> = {
+  'image/png': 'PNG',
+  'image/jpeg': 'JPEG',
+  'image/webp': 'WebP',
+  'application/pdf': 'PDF',
+};
+const typeNames = FEEDBACK_FILE_TYPES.map((type) => TYPE_NAMES[type]);
+/** "PNG, JPEG, WebP or PDF" */
+const TYPES_TEXT = `${typeNames.slice(0, -1).join(', ')} or ${typeNames.at(-1)}`;
+/** "10 MB" */
+const SIZE_TEXT = `${FEEDBACK_MAX_FILE_BYTES / (1024 * 1024)} MB`;
 
 /** Adds the chosen files the Worker would take; says why each other one wasn't added. */
 function addFiles(current: File[], chosen: File[]): { kept: File[]; refused: string[] } {
   const kept = [...current];
   const refused: string[] = [];
   for (const file of chosen) {
-    if (!ACCEPTED.includes(file.type)) refused.push(`${file.name} isn't a PNG, JPEG, WebP or PDF.`);
-    else if (file.size > FEEDBACK_MAX_FILE_BYTES) refused.push(`${file.name} is over 10 MB.`);
+    if (!ACCEPTED_TYPES.includes(file.type)) refused.push(`${file.name} isn't a ${TYPES_TEXT}.`);
+    else if (file.size > FEEDBACK_MAX_FILE_BYTES)
+      refused.push(`${file.name} is over ${SIZE_TEXT}.`);
     else if (kept.length >= FEEDBACK_MAX_FILES) {
       refused.push(`${file.name} wasn't added: attach at most ${FEEDBACK_MAX_FILES} files.`);
     } else kept.push(file);
@@ -152,6 +166,11 @@ export function FeedbackDialog({
       setFailure(result.message);
       setStatus('editing');
     }
+  }
+
+  function removeFile(index: number) {
+    update({ files: draft.files.filter((_, i) => i !== index) });
+    setRefusals([]); // a refusal such as "at most 3 files" may no longer hold
   }
 
   function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -338,7 +357,7 @@ export function FeedbackDialog({
                   Attachments
                 </label>
                 <p id={`${ids}-files-hint`} className="text-sm text-secondary">
-                  Up to 3 files, 10 MB each: PNG, JPEG, WebP or PDF.
+                  Up to {FEEDBACK_MAX_FILES} files, {SIZE_TEXT} each: {TYPES_TEXT}.
                 </p>
                 <input
                   id={`${ids}-files`}
@@ -353,7 +372,7 @@ export function FeedbackDialog({
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  className="min-h-11 w-full text-sm text-primary file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-md file:border file:border-brand file:bg-transparent file:px-4 file:text-sm file:font-semibold file:text-brand hover:file:bg-secondary-fill hover:file:text-inverse focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
+                  className="min-h-11 w-full text-sm text-primary file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-md file:border file:border-brand file:bg-transparent file:px-4 file:text-sm file:font-semibold file:text-brand hover:file:bg-secondary-fill hover:file:text-inverse file:transition-colors file:duration-(--duration-fast) motion-reduce:file:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
                 />
                 {draft.files.length > 0 && (
                   <ul className="flex flex-col gap-1">
@@ -366,9 +385,7 @@ export function FeedbackDialog({
                         <button
                           type="button"
                           aria-label={`Remove ${file.name}`}
-                          onClick={() =>
-                            update({ files: draft.files.filter((_, i) => i !== index) })
-                          }
+                          onClick={() => removeFile(index)}
                           className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-brand hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow) transition-colors duration-(--duration-fast) motion-reduce:transition-none"
                         >
                           <svg
@@ -389,8 +406,8 @@ export function FeedbackDialog({
                 )}
                 {refusals.length > 0 && (
                   <ul id={`${ids}-refusals`} className="flex flex-col gap-1">
-                    {refusals.map((refusal) => (
-                      <li key={refusal} className="flex items-center gap-1 text-sm text-danger-fg">
+                    {refusals.map((refusal, index) => (
+                      <li key={index} className="flex items-center gap-1 text-sm text-danger-fg">
                         <svg
                           aria-hidden="true"
                           viewBox="0 0 20 20"

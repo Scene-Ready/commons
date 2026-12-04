@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   decodeFeedbackForm,
+  FEEDBACK_MAX_FILE_BYTES,
   FEEDBACK_MESSAGE_MAX_LENGTH,
   type FeedbackPayload,
   type FeedbackResult,
@@ -391,6 +392,33 @@ describe('FeedbackDialog attachments', () => {
     expect(sent.files.map(([name]) => name)).toEqual(['one.png', 'two.png', 'three.png']);
   });
 
+  it('takes a file of exactly 10 MB and refuses one a byte over', async () => {
+    const { user } = renderDialog();
+
+    await user.upload(attachments(), [
+      new File([new Uint8Array(FEEDBACK_MAX_FILE_BYTES)], 'exact.png', { type: 'image/png' }),
+      new File([new Uint8Array(FEEDBACK_MAX_FILE_BYTES + 1)], 'over.png', { type: 'image/png' }),
+    ]);
+
+    expect(screen.getByRole('button', { name: 'Remove exact.png' })).toBeTruthy();
+    expect(attachments().closest('div')!.textContent).toContain('over.png is over 10 MB.');
+  });
+
+  it('clears a refusal once a file is removed', async () => {
+    const { user } = renderDialog();
+    await user.upload(attachments(), [
+      png('one.png'),
+      png('two.png'),
+      png('three.png'),
+      png('four.png'),
+    ]);
+    expect(attachments().closest('div')!.textContent).toContain('attach at most 3 files');
+
+    await user.click(screen.getByRole('button', { name: 'Remove one.png' }));
+
+    expect(attachments().closest('div')!.textContent).not.toContain('attach at most 3 files');
+  });
+
   it('keeps the text and the other files when a file is refused, and removes a file by its named control', async () => {
     const { user } = renderDialog();
     await fillIn(user);
@@ -500,7 +528,7 @@ describe('FeedbackDialog styling', () => {
     const animated = classes.filter((name) => /^(transition|animate-|starting:)/.test(name));
     expect(animated.length).toBeGreaterThan(0);
     for (const line of source.split('\n').filter((l) => /className="[^"]*\btransition/.test(l))) {
-      expect(line).toMatch(/motion-reduce:transition-none/);
+      expect(line).toMatch(/motion-reduce:(file:)?transition-none/);
     }
   });
 });
