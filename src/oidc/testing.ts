@@ -19,7 +19,10 @@ export type Claims = Record<string, unknown>;
 export interface FakeIssuer {
   /** Pass to `createOidcClient({ fetch })`; follow the authorize URL with it too. */
   fetch: typeof globalThis.fetch;
-  /** An ES256 ID token: `iss`, `iat` and `exp` are filled in, and `claims` override them. */
+  /**
+   * An ES256 ID token: `iss`, `iat`, `exp` and `urn:auth:analytics` (`identified`)
+   * are filled in, and `claims` override them.
+   */
   idToken(claims: Claims): Promise<string>;
   /**
    * An ES256 JWT access token for `aud`, as auth issues for an `oauthResource`.
@@ -65,8 +68,10 @@ export interface StatusOutcome {
 /**
  * A successful token response. `claims` replace the user's claims (by default
  * `{ sub: 'usr_fake' }` at sign-in, the same user's at refresh) and are signed
- * over the `iss`, `aud`, `iat`, `exp` and `nonce` the fake fills in, so they
- * can override them. `idToken` and `accessToken` are returned unchanged
+ * over the `iss`, `aud`, `iat`, `exp`, `nonce` and `urn:auth:analytics` the
+ * fake fills in, so they can override them. The analytics claim is
+ * `identified` unless `claims` set it: `'none'` for a user who opted out, or
+ * `undefined` to leave it out, as an older auth would. `idToken` and `accessToken` are returned unchanged
  * instead of signed ones. `refreshToken: null` leaves the refresh token out.
  */
 export interface TokenSuccess {
@@ -79,13 +84,24 @@ export interface TokenSuccess {
 
 export type TokenOutcome = TokenSuccess | ErrorOutcome | StatusOutcome;
 
-/** Userinfo answers `claims` as its body, whatever the access token. */
+/**
+ * Userinfo answers `claims` as its body, whatever the access token, with
+ * `urn:auth:analytics` filled in as for a token response.
+ */
 export type UserInfoOutcome = { claims: Claims } | ErrorOutcome | StatusOutcome;
 
 const LIFETIME_S = 3600;
 
 /** The claims a sign-in gets when the test scripted none. */
 const DEFAULT_CLAIMS: Claims = { sub: 'usr_fake' };
+
+/**
+ * auth always issues `urn:auth:analytics` to a user. `claims` override it; set
+ * to `undefined`, JSON leaves it out.
+ */
+function withAnalytics(claims: Claims): Claims {
+  return { 'urn:auth:analytics': 'identified', ...claims };
+}
 
 /** What authorize remembers about a code until it is exchanged. */
 interface Grant {
@@ -222,7 +238,7 @@ export function createFakeIssuer(options: FakeIssuerOptions = {}): FakeIssuer {
           clientId,
           scope: grant.scope,
           resource: requested.length ? requested : grant.resource,
-          claims: outcome.claims ?? DEFAULT_CLAIMS,
+          claims: withAnalytics(outcome.claims ?? DEFAULT_CLAIMS),
           nonce: grant.nonce,
         });
       }
@@ -234,7 +250,7 @@ export function createFakeIssuer(options: FakeIssuerOptions = {}): FakeIssuer {
         return issue(outcome, {
           ...session,
           resource: requested.length ? requested : session.resource,
-          claims: outcome.claims ?? session.claims,
+          claims: outcome.claims ? withAnalytics(outcome.claims) : session.claims,
           nonce: null,
         });
       }
@@ -315,7 +331,7 @@ export function createFakeIssuer(options: FakeIssuerOptions = {}): FakeIssuer {
         { status: 401, headers: { 'www-authenticate': `Bearer error="${outcome.error}"` } },
       );
     }
-    if (outcome) return Response.json(outcome.claims);
+    if (outcome) return Response.json(withAnalytics(outcome.claims));
     const claims = bearer === undefined ? undefined : accessClaims.get(bearer);
     return claims ? Response.json(claims) : invalidToken();
   }
@@ -384,7 +400,7 @@ export function createFakeIssuer(options: FakeIssuerOptions = {}): FakeIssuer {
 
   return {
     fetch: async (input, init) => handle(new Request(input, init)),
-    idToken: sign,
+    idToken: (claims) => sign(withAnalytics(claims)),
     accessToken,
     nextAuthorize: (outcome) => void authorizeOutcomes.push(outcome),
     nextToken: (outcome) => void tokenOutcomes.push(outcome),

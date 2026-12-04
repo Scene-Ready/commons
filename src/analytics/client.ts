@@ -5,10 +5,11 @@
  * from their router and session code.
  */
 
+import type { ConsentLevel } from '../oidc/claims';
 import { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub';
 
-/** auth's `analytics` claim: what a signed-in person's page may send. */
-export type ConsentLevel = 'identified' | 'anonymous' | 'none';
+/** auth's `urn:auth:analytics` claim, defined with the other claims in `oidc/claims`. */
+export type { ConsentLevel };
 
 /**
  * An app's key actions: each event name, with its enum-only properties. Each

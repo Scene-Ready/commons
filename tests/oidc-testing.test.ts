@@ -88,6 +88,18 @@ async function exchange(fetch: typeof globalThis.fetch, code: string) {
   });
 }
 
+/** Signs the default user in and returns the token response. */
+async function signIn(issuer: ReturnType<typeof createFakeIssuer>) {
+  const code = (await authorize(issuer.fetch)).get('code')!;
+  return (await exchange(issuer.fetch, code)).json();
+}
+
+function userInfo(fetch: typeof globalThis.fetch, accessToken: string) {
+  return fetch(`${ISSUER}/oauth2/userinfo`, {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+}
+
 describe('createFakeIssuer', () => {
   it('serves discovery for its issuer', async () => {
     const { fetch } = createFakeIssuer({ issuer: ISSUER });
@@ -258,24 +270,17 @@ describe('createFakeIssuer', () => {
   });
 
   describe('userinfo', () => {
-    async function signIn(issuer: ReturnType<typeof createFakeIssuer>) {
-      const code = (await authorize(issuer.fetch)).get('code')!;
-      return (await exchange(issuer.fetch, code)).json();
-    }
-
-    function userInfo(fetch: typeof globalThis.fetch, accessToken: string) {
-      return fetch(`${ISSUER}/oauth2/userinfo`, {
-        headers: { authorization: `Bearer ${accessToken}` },
-      });
-    }
-
     it('returns the signed-in claims for an access token it issued', async () => {
       const issuer = createFakeIssuer({ issuer: ISSUER });
       issuer.nextToken({ claims: { sub: 'usr_3', email: 'c@example.org' } });
       const { access_token } = await signIn(issuer);
       const res = await userInfo(issuer.fetch, access_token);
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ sub: 'usr_3', email: 'c@example.org' });
+      expect(await res.json()).toEqual({
+        sub: 'usr_3',
+        email: 'c@example.org',
+        'urn:auth:analytics': 'identified',
+      });
     });
 
     it('answers 401 for a token it did not issue', async () => {
@@ -292,10 +297,69 @@ describe('createFakeIssuer', () => {
       expect(await (await userInfo(issuer.fetch, access_token)).json()).toEqual({
         sub: 'usr_fake',
         'urn:auth:organizations': [],
+        'urn:auth:analytics': 'identified',
       });
       expect((await userInfo(issuer.fetch, access_token)).status).toBe(401);
       expect((await userInfo(issuer.fetch, access_token)).status).toBe(502);
       expect((await userInfo(issuer.fetch, access_token)).status).toBe(200);
+    });
+  });
+
+  describe('urn:auth:analytics', () => {
+    async function claimsOf(issuer: ReturnType<typeof createFakeIssuer>) {
+      const { id_token, access_token, refresh_token } = await signIn(issuer);
+      return {
+        idToken: (await verifyJwt(issuer.fetch, id_token)).payload,
+        userinfo: await (await userInfo(issuer.fetch, access_token)).json(),
+        refresh_token,
+      };
+    }
+
+    it('is identified by default, in the ID token and userinfo', async () => {
+      const { idToken, userinfo } = await claimsOf(createFakeIssuer({ issuer: ISSUER }));
+      expect(idToken['urn:auth:analytics']).toBe('identified');
+      expect(userinfo['urn:auth:analytics']).toBe('identified');
+    });
+
+    it('can be set to none for a user, and keeps it through a refresh', async () => {
+      const issuer = createFakeIssuer({ issuer: ISSUER });
+      issuer.nextToken({ claims: { sub: 'usr_5', 'urn:auth:analytics': 'none' } });
+      const { idToken, userinfo, refresh_token } = await claimsOf(issuer);
+      expect(idToken['urn:auth:analytics']).toBe('none');
+      expect(userinfo['urn:auth:analytics']).toBe('none');
+
+      const refreshed = await (
+        await token(issuer.fetch, { grant_type: 'refresh_token', refresh_token })
+      ).json();
+      expect((await verifyJwt(issuer.fetch, refreshed.id_token)).payload).toMatchObject({
+        sub: 'usr_5',
+        'urn:auth:analytics': 'none',
+      });
+    });
+
+    it('is identified in a signed ID token whose claims leave it out', async () => {
+      const issuer = createFakeIssuer({ issuer: ISSUER });
+      const { payload } = await verifyJwt(issuer.fetch, await issuer.idToken({ sub: 'usr_1' }));
+      expect(payload['urn:auth:analytics']).toBe('identified');
+    });
+
+    it('is identified in scripted userinfo unless the script sets it', async () => {
+      const issuer = createFakeIssuer({ issuer: ISSUER });
+      const { access_token } = await signIn(issuer);
+      issuer.nextUserInfo({ claims: { sub: 'usr_fake', 'urn:auth:analytics': 'anonymous' } });
+      issuer.nextUserInfo({ claims: { sub: 'usr_fake' } });
+      const analytics = async () =>
+        (await (await userInfo(issuer.fetch, access_token)).json())['urn:auth:analytics'];
+      expect(await analytics()).toBe('anonymous');
+      expect(await analytics()).toBe('identified');
+    });
+
+    it('is left out when the claims set it to undefined, as an older auth would', async () => {
+      const issuer = createFakeIssuer({ issuer: ISSUER });
+      issuer.nextToken({ claims: { sub: 'usr_6', 'urn:auth:analytics': undefined } });
+      const { idToken, userinfo } = await claimsOf(issuer);
+      expect(idToken).not.toHaveProperty('urn:auth:analytics');
+      expect(userinfo).not.toHaveProperty('urn:auth:analytics');
     });
   });
 
