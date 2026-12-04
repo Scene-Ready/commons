@@ -112,6 +112,8 @@ const signedIn = analytics.signIn<Events>(session.userId, session.activeOrgId, {
 signedIn.capture('staff added', { source: 'import' }); // a misspelled name or property fails the type check
 ```
 
+A page that never calls `signIn`, such as a help article, keeps the person an earlier signed-in page load identified: their page views go to that person, with no reset, so the device id and session carry on. The person is forgotten on `signOut`, when the claim drops below `identified`, or when someone else signs in.
+
 Each event goes to `/ingest/` on the page's own host, which the forwarder deployed from `portal` answers. Only `via`, `utm_source`, `utm_medium`, `utm_campaign` and `keptQuery` stay in the sent URL; referrers are cut to their origin. Pass `debug: true` to log what would be sent.
 
 A site with no bundler copies the prebuilt files at build time, next to its brand assets, and loads the starter from its own origin:
@@ -138,6 +140,8 @@ expect(analytics.subject).toBe('usr_1');
 expect(analytics.organizationId).toBe('org_2'); // after Org follow
 expect(analytics.capturesOf('staff added')).toEqual([{ source: 'import' }]); // a misspelled name fails the type check
 ```
+
+To test a public page opened by someone a signed-in page already identified, start the fake with `createFakeAnalytics({ identifiedAs: 'usr_1' })`; `analytics.person` answers who page views go to.
 
 An action with no person behind it is captured in the Worker, attached to the Organization's group only. Pass the promise to `ctx.waitUntil`; it always resolves, so analytics can't break the request:
 

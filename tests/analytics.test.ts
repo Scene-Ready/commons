@@ -321,6 +321,43 @@ describe('a public page', () => {
   });
 });
 
+describe('a public page, after a signed-in page load', () => {
+  it('keeps the person the cookie holds and sends their page views', async () => {
+    posthog.distinctId = SUBJECT;
+    posthog.identified = true;
+    posthog.groups = { organization: ORG };
+    const analytics = await startAt('/help/canvas-scenes');
+    analytics.pageview(window.location.href);
+    await becomeIdle();
+    analytics.pageview(navigate('/help'));
+
+    expect(sentNames()).toEqual(['$pageview', '$pageview']);
+    for (const event of posthog.sent) {
+      expect(event.properties).toMatchObject({
+        distinct_id: SUBJECT,
+        $device_id: 'device-2',
+        $groups: { organization: ORG },
+        app: 'sceneready',
+      });
+    }
+    expect(posthog.identified).toBe(true);
+  });
+
+  it('then the next signed-in page carries on as the same person', async () => {
+    posthog.distinctId = SUBJECT;
+    posthog.identified = true;
+    posthog.groups = { organization: ORG };
+    const analytics = await startAt('/help');
+    analytics.pageview(window.location.href);
+    await becomeIdle();
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    signedIn.capture('schedule published');
+
+    expect(sentNames()).toEqual(['$pageview', 'schedule published']);
+    expect(posthog.sent[1].properties.$device_id).toBe('device-2');
+  });
+});
+
 describe('when PostHog is never loaded', () => {
   it.each([
     ['Do Not Track', () => vi.stubGlobal('navigator', { doNotTrack: '1' })],
@@ -631,6 +668,19 @@ describe('the recording fake (analytics/testing)', () => {
       expect(posthog.sent.at(-1)?.properties.distinct_id).not.toBe(SUBJECT);
     },
   );
+
+  it('on a public page after a signed-in one, records what the real client sends, to the same person', async () => {
+    posthog.distinctId = SUBJECT;
+    posthog.identified = true;
+    const real = await startAt('/');
+    await becomeIdle();
+    real.pageview(navigate('/help'));
+    const fake = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
+    fake.pageview(navigate('/help'));
+
+    expect(fake.pageviews).toEqual(posthog.sent.map((e) => ({ url: e.properties.$current_url })));
+    expect(posthog.sent.map((e) => e.properties.distinct_id)).toEqual([fake.person]);
+  });
 
   it('records the subject the real client identifies by', async () => {
     const real = await startAt('/');

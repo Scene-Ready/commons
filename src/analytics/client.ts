@@ -36,7 +36,11 @@ export interface PageviewExtra {
 }
 
 export interface Analytics {
-  /** Counts a page view of `url` (normally `location.href`). Those before PostHog loads are folded into one. */
+  /**
+   * Counts a page view of `url` (normally `location.href`). Those before
+   * PostHog loads are folded into one. With no `signIn`, they go to the person
+   * an earlier page load identified, if PostHog's cookie holds one.
+   */
   pageview(url: string, extra?: PageviewExtra): void;
   /**
    * The visitor's PostHog id, for sign-up links to auth; `null` when off, and
@@ -211,7 +215,7 @@ class Client implements Analytics {
     };
   }
 
-  /** The level now: a signed-in person's claim, or anonymous page views on a public page. */
+  /** The level now: a signed-in person's claim, or page views only on a public page. */
   #level(): ConsentLevel {
     return this.#session ? this.#session.consent() : 'anonymous';
   }
@@ -281,11 +285,17 @@ class Client implements Analytics {
     }
   }
 
-  /** Brings PostHog's person and group in line with the level, the subject and the Active Org. */
+  /**
+   * Brings PostHog's person and group in line with the level, the subject and
+   * the Active Org. With no `signIn`, a public page, it leaves alone a person
+   * and group an earlier page load identified: they are forgotten on
+   * `signOut`, when the level drops, or when another person signs in.
+   */
   #sync(posthog: PostHogClient): void {
-    const identified = this.#session !== null && this.#level() === 'identified';
-    const person = identified ? this.#session!.subject : null;
-    const group = identified ? this.#session!.organizationId : null;
+    if (this.#session === null) return;
+    const identified = this.#level() === 'identified';
+    const person = identified ? this.#session.subject : null;
+    const group = identified ? this.#session.organizationId : null;
     if (this.#person !== null && this.#person !== person) this.#reset();
     if (person !== null && this.#person !== person) {
       posthog.identify(person);
