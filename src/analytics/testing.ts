@@ -5,6 +5,10 @@
  * the Organization and the key actions the real client would send, under the
  * same consent rules, so tests assert on them without mocking PostHog.
  *
+ * Pass `identifiedAs` to start as a signed-in user opening a public page: the
+ * real client keeps that person and sends their page views, and `person`
+ * reports them.
+ *
  * It records what the app passed: page-view URLs unscrubbed, each page view on
  * its own (the real client folds those before PostHog loads into one), and
  * `subject` and `organizationId` as the app set them, whatever the consent
@@ -26,6 +30,11 @@ import type {
 export interface FakeAnalyticsOptions {
   /** What `distinctId()` answers while the level allows sending. Defaults to `null`, as before PostHog loads. */
   distinctId?: string | null;
+  /**
+   * The person an earlier page load identified, as PostHog's cookie holds
+   * them: a signed-in user who opens a public page. Defaults to `null`.
+   */
+  identifiedAs?: string | null;
 }
 
 /** A page view the real client would send. `extra` only when one was passed. */
@@ -50,6 +59,12 @@ export interface FakeAnalytics<E extends EventsOf<E> = AnalyticsEvents> extends 
   readonly subject: string | null;
   /** The Active Org as `signIn` and `setOrganization` last set it, at any consent level; `null` when signed out. */
   readonly organizationId: string | null;
+  /**
+   * The person page views and key actions go to now, as the real client holds
+   * them: the `identifiedAs` option on a public page, until `signOut`; the
+   * subject while the level is `identified`; otherwise `null`.
+   */
+  readonly person: string | null;
   /** How many times a live handle signed out. */
   readonly signOuts: number;
 }
@@ -68,8 +83,10 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
   const captures: RecordedCapture<E>[] = [];
   let session: Session | null = null;
   let signOuts = 0;
+  /** The person an earlier page load left in PostHog's cookie; a sign-in replaces or forgets them. */
+  let cookiePerson = options.identifiedAs ?? null;
 
-  /** As the real client: a signed-in person's claim, or anonymous page views on a public page. */
+  /** As the real client: a signed-in person's claim, or page views only on a public page. */
   const level = (): ConsentLevel => (session ? session.consent() : 'anonymous');
 
   return {
@@ -80,6 +97,10 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
     },
     get organizationId() {
       return session?.organizationId ?? null;
+    },
+    get person() {
+      if (!session) return cookiePerson;
+      return level() === 'identified' ? session.subject : null;
     },
     get signOuts() {
       return signOuts;
@@ -105,6 +126,7 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
         consent: signInOptions?.consent ?? (() => 'none'),
       };
       session = current;
+      cookiePerson = null;
       const active = () => session === current;
       return {
         setOrganization(id) {

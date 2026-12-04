@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.14.0 — 2026-12-04
+
+- `analytics`: A page with no `signIn` keeps the person and group an earlier page load identified (commons#64). It used to reset them, device id included, so every visit to a public page on a signed-in app's host, such as a help article, acted like a sign-out: a new device and session, and a fresh `identify` on the next signed-in page. Now those page views go to the person and their Organization's group, as home ADR 0004 is amended to allow. `signOut`, a level below `identified` and another person signing in still forget them.
+- `analytics/testing`: `createFakeAnalytics({ identifiedAs })` starts as a person an earlier page load identified, and `person` answers who page views and key actions go to now: that person on a public page until `signOut`, the subject while `identified`, otherwise `null`. A test runs a public page after a signed-in one through the real client and the fake.
+
 ## 0.13.0 — 2026-12-04
 
 - `oidc/claims`: **Breaking** `Identity` gains `analytics`, from auth's `urn:auth:analytics` claim (Scene-Ready/auth#249, home ADR 0004): `identified`, `anonymous` or `none`, typed as `ConsentLevel`, for the analytics client's `signIn` `consent`. `ConsentLevel` is now defined in `oidc/claims`, with the other claim types; `analytics` still exports it. A missing or unrecognised claim reads as `none`, so an app never identifies someone by mistake, for example against an older auth. `oidc/claims` still has no dependencies. An app (or auth) that builds an `Identity` literal itself now sets `analytics`.

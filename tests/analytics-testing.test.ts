@@ -56,6 +56,42 @@ describe('createFakeAnalytics', () => {
     expect(createFakeAnalytics().distinctId()).toBeNull();
   });
 
+  it('starts with the person an earlier page load identified, and keeps them on a public page', () => {
+    const analytics = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
+    analytics.pageview('https://platform.sceneready.app/help');
+
+    expect(analytics.person).toBe(SUBJECT);
+    expect(analytics.subject).toBeNull();
+    expect(analytics.pageviews).toEqual([{ url: 'https://platform.sceneready.app/help' }]);
+  });
+
+  it('forgets that person on sign-out', () => {
+    const analytics = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
+    analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' }).signOut();
+    expect(analytics.person).toBeNull();
+  });
+
+  it('forgets that person when they sign in below identified', () => {
+    const analytics = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
+    analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'anonymous' });
+    expect(analytics.person).toBeNull();
+  });
+
+  it('replaces that person when another signs in', () => {
+    const analytics = createFakeAnalytics<Events>({ identifiedAs: 'usr_7' });
+    analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    expect(analytics.person).toBe(SUBJECT);
+  });
+
+  it('has no person until an identified sign-in', () => {
+    const analytics = createFakeAnalytics<Events>();
+    expect(analytics.person).toBeNull();
+    analytics.signIn<Events>(SUBJECT, ORG);
+    expect(analytics.person).toBeNull();
+    analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    expect(analytics.person).toBe(SUBJECT);
+  });
+
   it("answers one action's properties", () => {
     const analytics = createFakeAnalytics<Events>();
     const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
