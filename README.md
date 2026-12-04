@@ -89,7 +89,7 @@ None of these throws because of the Hub. A rejected event stays in `outbox_event
 
 ### Product analytics
 
-Start the client once per page load with the app's slug, its prod PostHog key (`undefined` elsewhere, which turns it off) and its router's route pattern, so record ids and Org slugs never leave the browser. Count a page view on each navigation. Once the session is known, call `signIn` with auth's `analytics` claim; on Org follow call `setOrganization`, and on sign-out `signOut`:
+Start the client once per page load with the app's slug, its prod PostHog key (`undefined` elsewhere, which turns it off) and its router's route pattern, so record ids and Org slugs never leave the browser. Count a page view on each navigation. Once the session is known, call `signIn` with auth's `analytics` claim, or `signedOut` if the page needs a session and has none; on Org follow call `setOrganization`, and on sign-out `signOut`:
 
 ```ts
 import { startAnalytics } from '@scene-ready/commons/analytics';
@@ -106,6 +106,10 @@ const analytics = startAnalytics({
 });
 analytics.pageview(location.href); // and again on each navigation
 
+if (!session) {
+  analytics.signedOut(); // signed out in another app, or the session expired
+  return;
+}
 const signedIn = analytics.signIn<Events>(session.userId, session.activeOrgId, {
   consent: () => session.claims.analytics, // read each time, so a refreshed claim applies
 });
@@ -113,6 +117,8 @@ signedIn.capture('staff added', { source: 'import' }); // a misspelled name or p
 ```
 
 A page that never calls `signIn`, such as a help article, keeps the person and Organization an earlier signed-in page load identified: their page views go to that person and group, with no reset, so the device id and session carry on. The person is forgotten on `signOut`, when the claim drops below `identified`, or when someone else signs in.
+
+A signed-in app calls `signedOut` on a page load whose session check finds nobody signed in: the person signed out in another Scene Ready app, or their session expired between page loads, so this page has no `signIn` and no `signOut` to call. It forgets the person, the group and the cookie's ids, as `signOut` does, so on a shared computer, such as a station's, the next person isn't counted as the last. Call it as soon as the check answers, before PostHog loads if it can; a visitor no page load identified, including someone signed in at the `anonymous` level, keeps their device id. A public page doesn't call it.
 
 Each event goes to `/ingest/` on the page's own host, which the forwarder deployed from `portal` answers. Only `via`, `utm_source`, `utm_medium`, `utm_campaign` and `keptQuery` stay in the sent URL; referrers are cut to their origin. Pass `debug: true` to log what would be sent.
 
@@ -141,7 +147,7 @@ expect(analytics.organizationId).toBe('org_2'); // after Org follow
 expect(analytics.capturesOf('staff added')).toEqual([{ source: 'import' }]); // a misspelled name fails the type check
 ```
 
-To test a public page opened by someone a signed-in page already identified, start the fake with `createFakeAnalytics({ identifiedAs: 'usr_1' })`; `analytics.person` answers who page views go to.
+To test a public page opened by someone a signed-in page already identified, start the fake with `createFakeAnalytics({ identifiedAs: 'usr_1' })`; `analytics.person` answers who page views go to, and is `null` after `analytics.signedOut()`.
 
 An action with no person behind it is captured in the Worker, attached to the Organization's group only. Pass the promise to `ctx.waitUntil`; it always resolves, so analytics can't break the request:
 

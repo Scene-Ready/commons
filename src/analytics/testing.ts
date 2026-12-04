@@ -61,8 +61,8 @@ export interface FakeAnalytics<E extends EventsOf<E> = AnalyticsEvents> extends 
   readonly organizationId: string | null;
   /**
    * The person page views and key actions go to now, as the real client holds
-   * them: the `identifiedAs` option on a public page, until `signOut`; the
-   * subject while the level is `identified`; otherwise `null`.
+   * them: the `identifiedAs` option on a public page, until `signOut` or
+   * `signedOut`; the subject while the level is `identified`; otherwise `null`.
    */
   readonly person: string | null;
   /** How many times a live handle signed out. */
@@ -114,6 +114,10 @@ export function createFakeAnalytics<E extends EventsOf<E> = AnalyticsEvents>(
     },
     distinctId() {
       return level() === 'none' ? null : (options.distinctId ?? null);
+    },
+    signedOut() {
+      session = null;
+      cookiePerson = null;
     },
     signIn<F extends EventsOf<F>>(
       subject: string,

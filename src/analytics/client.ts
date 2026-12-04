@@ -48,6 +48,14 @@ export interface Analytics {
    */
   distinctId(): string | null;
   /**
+   * Nobody is signed in on this page load: the app's session check found no
+   * session, as after a sign-out in another app or an expired session. Forgets
+   * a person and group an earlier page load identified, and the cookie's ids,
+   * as `signOut` does; ends a `signIn` made on this page load. A visitor no
+   * page load identified keeps their device id. A public page doesn't call it.
+   */
+  signedOut(): void;
+  /**
    * The person is signed in. `consent` returns auth's `analytics` claim and is
    * read each time something would be sent, so a refreshed claim takes effect;
    * without it, the level is `none`.
@@ -106,6 +114,9 @@ export interface Environment {
   log(...args: unknown[]): void;
 }
 
+/** What a forget resets: the cookie's ids whatever they hold, or only if they hold a person or group. */
+type Forget = 'always' | 'ifIdentified';
+
 interface Session {
   subject: string;
   organizationId: string | null;
@@ -116,6 +127,7 @@ interface Session {
 export const OFF: Analytics = {
   pageview() {},
   distinctId: () => null,
+  signedOut() {},
   signIn: () => ({ setOrganization() {}, capture() {}, signOut() {} }),
 };
 
@@ -143,7 +155,8 @@ class Client implements Analytics {
   /** The person and group PostHog holds now, so each is set or cleared once. */
   #person: string | null = null;
   #group: string | null = null;
-  #resetOnLoad = false;
+  /** A forget asked for before PostHog loaded, applied once its cookie is read. */
+  #forgetOnLoad: Forget | null = null;
   #pendingPageview: { url: string; extra?: PageviewExtra } | null = null;
   #pendingCaptures: [string, Record<string, string>][] = [];
 
@@ -189,6 +202,8 @@ class Client implements Analytics {
     };
     this.#session = session;
     this.#pendingCaptures = [];
+    // `#sync` forgets a cookie's person who isn't this one.
+    if (this.#forgetOnLoad === 'ifIdentified') this.#forgetOnLoad = null;
     this.#syncedPostHog();
     const active = () => this.#session === session;
     return {
@@ -206,13 +221,29 @@ class Client implements Analytics {
         else this.#pendingCaptures.push([name, properties]);
       },
       signOut: () => {
-        if (!active()) return;
-        this.#session = null;
-        this.#pendingCaptures = [];
-        if (this.#posthog) this.#reset();
-        else this.#resetOnLoad = true;
+        if (active()) this.#forget('always');
       },
     };
+  }
+
+  signedOut(): void {
+    this.#forget('ifIdentified');
+  }
+
+  /**
+   * Ends the session and forgets the cookie's ids: `always` for a sign-out,
+   * `ifIdentified` when only someone an earlier page load identified need go.
+   * Before PostHog has loaded, it waits for the cookie.
+   */
+  #forget(when: Forget): void {
+    this.#session = null;
+    this.#pendingCaptures = [];
+    if (this.#posthog) this.#resetIf(when);
+    else if (this.#forgetOnLoad !== 'always') this.#forgetOnLoad = when;
+  }
+
+  #resetIf(when: Forget): void {
+    if (when === 'always' || this.#person !== null || this.#group !== null) this.#reset();
   }
 
   /** The level now: a signed-in person's claim, or page views only on a public page. */
@@ -263,16 +294,14 @@ class Client implements Analytics {
       before_send: (event) => this.#beforeSend(event),
     });
     this.#posthog = posthog;
-    if (this.#resetOnLoad) {
-      this.#resetOnLoad = false;
-      posthog.reset(true);
-    }
     this.#registerApp(posthog);
     // What earlier page loads left in PostHog's cookie.
     this.#person =
       posthog.get_property('$user_state') === 'identified' ? posthog.get_distinct_id() : null;
     const groups = posthog.get_property('$groups') as Record<string, string> | undefined;
     this.#group = groups?.[GROUP_TYPE] ?? null;
+    if (this.#forgetOnLoad) this.#resetIf(this.#forgetOnLoad);
+    this.#forgetOnLoad = null;
     this.#sync(posthog);
 
     const pageview = this.#pendingPageview;

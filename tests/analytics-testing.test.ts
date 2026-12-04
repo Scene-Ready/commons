@@ -71,6 +71,17 @@ describe('createFakeAnalytics', () => {
     expect(analytics.person).toBeNull();
   });
 
+  it('ends a sign-in made earlier on the page load when it finds nobody signed in', () => {
+    const analytics = createFakeAnalytics<Events>();
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    analytics.signedOut();
+    signedIn.capture('schedule published');
+
+    expect(analytics.person).toBeNull();
+    expect(analytics.subject).toBeNull();
+    expect(analytics.captures).toEqual([]);
+  });
+
   it('forgets that person when they sign in below identified', () => {
     const analytics = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
     analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'anonymous' });

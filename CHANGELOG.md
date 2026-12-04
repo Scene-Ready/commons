@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.16.0 — 2026-12-04
+
+- `analytics`: **Breaking** `Analytics` gains `signedOut()`, for a page load whose session check finds nobody signed in, such as after a sign-out in another app or an expired session (commons#68). It forgets a person and group an earlier page load identified, and the cookie's ids, device id included, as `signOut` does, before or after PostHog has loaded, and ends a `signIn` made on the same page load. A visitor no page load identified keeps their device id. A page that never calls it keeps the person, as since commons#64. Code that implements `Analytics` itself now adds `signedOut`.
+- `analytics/testing`: The fake records `signedOut()` as the real client does: `person` and `subject` are `null` after it, and a handle `signIn` returned before it records nothing more. A test runs it through the real client and the fake.
+
 ## 0.15.0 — 2026-12-04
 
 - `oidc/claims`: `parseConsentLevel(value)` reads a consent level by the rule `parseIdentity` uses for `urn:auth:analytics`: `identified`, `anonymous` and `none` are themselves, anything else is `none` (commons#65). For an app that keeps the level on its own server-side session, such as a D1 column or a cookie, and reads it back; `oidc` exports it too. `parseIdentity` reads the claim through it.

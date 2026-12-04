@@ -556,6 +556,55 @@ describe('signing out', () => {
   });
 });
 
+describe('a page load that finds nobody signed in', () => {
+  it.each(['after', 'before'])(
+    "forgets the person, the group and the cookie's ids an earlier page load identified, %s PostHog loaded",
+    async (when) => {
+      posthog.distinctId = SUBJECT;
+      posthog.identified = true;
+      posthog.groups = { organization: ORG };
+      const analytics = await startAt('/org');
+      if (when === 'after') await becomeIdle();
+      analytics.signedOut();
+      analytics.pageview(window.location.href);
+      await becomeIdle();
+
+      expect(sentNames()).toEqual(['$pageview']);
+      const pageview = posthog.sent[0];
+      expect(pageview.properties.distinct_id).not.toBe(SUBJECT);
+      expect(pageview.properties.$device_id).not.toBe('device-2');
+      expect(pageview.properties).not.toHaveProperty('$groups');
+      expect(pageview.properties.app).toBe('sceneready');
+      expect(analytics.distinctId()).not.toBe(SUBJECT);
+    },
+  );
+
+  it('keeps the device of a visitor no page load identified', async () => {
+    const analytics = await startAt('/');
+    analytics.signedOut();
+    analytics.pageview(window.location.href);
+    await becomeIdle();
+    analytics.signedOut();
+    analytics.pageview(navigate('/pricing'));
+
+    expect(posthog.sent.map((e) => e.properties.$device_id)).toEqual(['device-2', 'device-2']);
+    expect(posthog.sent.map((e) => e.properties.distinct_id)).toEqual(['anon-2', 'anon-2']);
+  });
+
+  it('ends a sign-in made earlier on the same page load', async () => {
+    const analytics = await startAt('/');
+    const signedIn = analytics.signIn<Events>(SUBJECT, ORG, { consent: () => 'identified' });
+    await becomeIdle();
+    analytics.signedOut();
+    signedIn.capture('schedule published');
+    analytics.pageview(navigate('/'));
+
+    expect(sentNames()).toEqual(['$identify', '$groupidentify', '$pageview']);
+    expect(posthog.sent[2].properties.distinct_id).not.toBe(SUBJECT);
+    expect(posthog.sent[2].properties).not.toHaveProperty('$groups');
+  });
+});
+
 describe('Org follow', () => {
   it('attaches later key actions to the new Organization', async () => {
     const analytics = await startAt('/');
@@ -695,6 +744,22 @@ describe('the recording fake (analytics/testing)', () => {
 
     expect(fake.pageviews).toEqual(posthog.sent.map((e) => ({ url: e.properties.$current_url })));
     expect(posthog.sent.map((e) => e.properties.distinct_id)).toEqual([fake.person]);
+  });
+
+  it('on a page load that finds nobody signed in, records what the real client sends, to nobody', async () => {
+    posthog.distinctId = SUBJECT;
+    posthog.identified = true;
+    const real = await startAt('/');
+    await becomeIdle();
+    real.signedOut();
+    real.pageview(navigate('/'));
+    const fake = createFakeAnalytics<Events>({ identifiedAs: SUBJECT });
+    fake.signedOut();
+    fake.pageview(navigate('/'));
+
+    expect(fake.pageviews).toEqual(posthog.sent.map((e) => ({ url: e.properties.$current_url })));
+    expect(posthog.sent[0].properties.distinct_id).not.toBe(SUBJECT);
+    expect(fake.person).toBeNull();
   });
 
   it('records the subject the real client identifies by', async () => {
