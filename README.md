@@ -197,7 +197,7 @@ app.post('/api/feedback', async (c) => {
     },
     payload: form.payload, // form.files waits for attachments (commons#72)
   });
-  return c.json(result, result.ok ? 200 : 400);
+  return c.json(result); // the HTTP status for each `error` is your app's choice
 });
 ```
 

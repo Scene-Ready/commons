@@ -129,6 +129,23 @@ describe('submitFeedback', () => {
     expect(result).toBe(refused);
   });
 
+  it('lets a throw from the binding propagate, as Intake throws only on a Worker fault', async () => {
+    const binding: FeedbackBinding = {
+      submit: () => Promise.reject(new Error('Intake fault')),
+    };
+
+    await expect(
+      submitFeedback({
+        binding,
+        accessToken: 'jwt-for-feedback',
+        request,
+        versionMetadata: undefined,
+        snapshot: null,
+        payload,
+      }),
+    ).rejects.toThrow('Intake fault');
+  });
+
   it('resolves to unavailable, without throwing, when the app has no binding', async () => {
     const result = await submitFeedback({
       binding: undefined,
