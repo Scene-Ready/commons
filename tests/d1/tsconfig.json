@@ -4,5 +4,11 @@
     "lib": ["ES2022"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["../../src", "."]
+  "include": ["../../src", "."],
+  "exclude": [
+    // Inherited from ../../tsconfig.json before this list replaced it: these test files aren't typechecked yet.
+    ".",
+    // A DOM component (browser, and SSR where it touches no DOM): typechecked with DOM types by ../../tsconfig.json.
+    "../../src/feedback/react.tsx"
+  ]
 }
