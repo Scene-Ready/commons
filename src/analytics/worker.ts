@@ -53,6 +53,8 @@ export async function captureForOrganization(capture: OrganizationCapture): Prom
     });
     if (!response.ok)
       console.warn(`analytics: ${name} not sent, PostHog answered ${response.status}`);
+    // Nothing is read from the answer; release it so the Worker doesn't hold the body.
+    await response.body?.cancel();
   } catch (error) {
     console.warn(`analytics: ${name} not sent`, error);
   }

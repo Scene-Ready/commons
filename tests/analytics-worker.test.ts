@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { captureForOrganization } from '../src/analytics/worker';
 
 /**
@@ -31,18 +31,23 @@ function recordingFetch(answer: () => Promise<Response> = async () => new Respon
 
 const ORG = '0b9c2f4e-6a1d-4c8e-9f3a-2d5b7e1c4a90';
 
+/** Quarters' `alert received`, the first user. */
+const alertReceived = {
+  app: 'quarters',
+  key: 'phc_test',
+  organizationId: ORG,
+  name: 'alert received',
+} as const;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('captureForOrganization', () => {
   it('sends the event to PostHog US, attached to the organization group with no person profile', async () => {
     const { sent, fetch } = recordingFetch();
 
-    await captureForOrganization({
-      app: 'quarters',
-      key: 'phc_test',
-      organizationId: ORG,
-      name: 'alert received',
-      props: { source: 'email' },
-      fetch,
-    });
+    await captureForOrganization({ ...alertReceived, props: { source: 'email' }, fetch });
 
     expect(sent).toHaveLength(1);
     const [request] = sent;
@@ -65,62 +70,39 @@ describe('captureForOrganization', () => {
   it('sends nothing without a key, as in dev and local deploys', async () => {
     const { sent, fetch } = recordingFetch();
 
-    await captureForOrganization({
-      app: 'quarters',
-      key: undefined,
-      organizationId: ORG,
-      name: 'alert received',
-      fetch,
-    });
+    await captureForOrganization({ ...alertReceived, key: undefined, fetch });
 
     expect(sent).toEqual([]);
   });
 
-  it('resolves when fetch rejects', async () => {
+  it('resolves, with a warning, when fetch rejects', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { sent, fetch } = recordingFetch(() =>
       Promise.reject(new TypeError('Network connection lost')),
     );
 
-    await expect(
-      captureForOrganization({
-        app: 'quarters',
-        key: 'phc_test',
-        organizationId: ORG,
-        name: 'alert received',
-        fetch,
-      }),
-    ).resolves.toBeUndefined();
+    await expect(captureForOrganization({ ...alertReceived, fetch })).resolves.toBeUndefined();
+
     expect(sent).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith('analytics: alert received not sent', expect.any(TypeError));
   });
 
-  it('resolves when PostHog answers 5xx', async () => {
+  it('resolves, with a warning, when PostHog answers 5xx', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { sent, fetch } = recordingFetch(
       async () => new Response('upstream error', { status: 503 }),
     );
 
-    await expect(
-      captureForOrganization({
-        app: 'quarters',
-        key: 'phc_test',
-        organizationId: ORG,
-        name: 'alert received',
-        fetch,
-      }),
-    ).resolves.toBeUndefined();
+    await expect(captureForOrganization({ ...alertReceived, fetch })).resolves.toBeUndefined();
+
     expect(sent).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith('analytics: alert received not sent, PostHog answered 503');
   });
 
   it('sends to another ingestion host when given one', async () => {
     const { sent, fetch } = recordingFetch();
 
-    await captureForOrganization({
-      app: 'quarters',
-      key: 'phc_test',
-      organizationId: ORG,
-      name: 'alert received',
-      host: 'https://eu.i.posthog.com',
-      fetch,
-    });
+    await captureForOrganization({ ...alertReceived, host: 'https://eu.i.posthog.com', fetch });
 
     expect(sent.map((request) => request.url)).toEqual(['https://eu.i.posthog.com/i/v0/e/']);
   });
