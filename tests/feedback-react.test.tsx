@@ -1,0 +1,354 @@
+// @vitest-environment happy-dom
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  decodeFeedbackForm,
+  FEEDBACK_MESSAGE_MAX_LENGTH,
+  type FeedbackPayload,
+  type FeedbackResult,
+} from '../src/feedback';
+import { FeedbackDialog, type FeedbackDialogProps } from '../src/feedback/react';
+
+afterEach(cleanup);
+
+function renderDialog(props: Partial<FeedbackDialogProps> = {}) {
+  const onSubmit = vi.fn<(form: FormData) => Promise<FeedbackResult>>(() =>
+    Promise.resolve({ ok: true, id: 'fb_1' }),
+  );
+  const onOpenChange = vi.fn<(open: boolean) => void>();
+  const utils = render(
+    <FeedbackDialog
+      open
+      onOpenChange={onOpenChange}
+      route="/orgs/$orgSlug/schedules/$id"
+      appVersion="1.4.2"
+      onSubmit={onSubmit}
+      {...props}
+    />,
+  );
+  return { ...utils, onSubmit, onOpenChange, user: userEvent.setup() };
+}
+
+/** What the app's route would decode from the form `onSubmit` received. */
+async function decoded(form: FormData): Promise<FeedbackPayload> {
+  const result = await decodeFeedbackForm(
+    new Request('https://platform.sceneready.app/api/feedback', { method: 'POST', body: form }),
+  );
+  if (!result.ok) throw new Error(result.message);
+  return result.payload;
+}
+
+async function fillIn(
+  user: ReturnType<typeof userEvent.setup>,
+  message = 'The roster spins forever.',
+) {
+  await user.click(screen.getByLabelText('Bug'));
+  await user.click(screen.getByLabelText('Message'));
+  await user.paste(message);
+}
+
+describe('FeedbackDialog', () => {
+  it('shows the five types, the message, both checkboxes and the sensitive-data warning', () => {
+    renderDialog();
+
+    expect(screen.getByRole('dialog', { name: 'Send feedback' })).toBeTruthy();
+    for (const type of ['Bug', 'Feature request', 'Question', 'Praise', 'Complaint']) {
+      const radio = screen.getByLabelText(type) as HTMLInputElement;
+      expect(radio.type).toBe('radio');
+      expect(radio.checked).toBe(false);
+    }
+    expect((screen.getByLabelText('Message') as HTMLElement).tagName).toBe('TEXTAREA');
+    expect((screen.getByLabelText('This is blocking my work') as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect((screen.getByLabelText('OK to contact me about this') as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.getByText(/don't include patient or incident details/i)).toBeTruthy();
+  });
+
+  it('sends a form the app decodes back into the payload, with the route template, version and viewport', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await fillIn(user);
+    await user.click(screen.getByLabelText('This is blocking my work'));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const payload = await decoded(onSubmit.mock.calls[0]![0]);
+    expect(payload).toEqual({
+      clientSubmissionId: expect.any(String),
+      type: 'bug',
+      message: 'The roster spins forever.',
+      blocking: true,
+      contactConsent: true,
+      context: {
+        route: '/orgs/$orgSlug/schedules/$id',
+        appVersion: '1.4.2',
+        viewport: `${window.innerWidth}x${window.innerHeight}`,
+      },
+    });
+    expect(payload.context.viewport).toMatch(/^\d+x\d+$/);
+  });
+
+  /** The text of the element that describes `field`: its error, next to it. */
+  function descriptionOf(field: HTMLElement): string {
+    const ids = field.getAttribute('aria-describedby') ?? '';
+    return ids
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
+  }
+
+  it('refuses to send with no type or a blank message, and says why next to each field', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await user.click(screen.getByLabelText('Message'));
+    await user.paste('   ');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'Type' }).textContent).toContain('Choose a type.');
+    const message = screen.getByLabelText('Message');
+    expect(message.getAttribute('aria-invalid')).toBe('true');
+    expect(descriptionOf(message)).toContain('Write a message.');
+  });
+
+  it('refuses a message over the limit, says so next to it, and shows the count', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await fillIn(user, 'x'.repeat(FEEDBACK_MESSAGE_MAX_LENGTH + 1));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    const message = screen.getByLabelText('Message');
+    expect(descriptionOf(message)).toContain('Shorten your message to 10,000 characters or fewer.');
+    expect(descriptionOf(message)).toContain('10,001 / 10,000');
+  });
+
+  it('shows no count well under the limit, and sends a message exactly at it', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await fillIn(user, 'x'.repeat(100));
+    expect(descriptionOf(screen.getByLabelText('Message'))).not.toMatch(/\/ 10,000/);
+    await user.clear(screen.getByLabelText('Message'));
+    await user.paste('x'.repeat(FEEDBACK_MESSAGE_MAX_LENGTH));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the draft id on a retry after a rejected send, and keeps the text with a generic error', async () => {
+    const { user, onSubmit } = renderDialog();
+    onSubmit.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "Couldn't send your feedback. Check your connection and try again.",
+    );
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(
+      'The roster spins forever.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    const [first, retry] = await Promise.all(onSubmit.mock.calls.map(([form]) => decoded(form)));
+    expect(retry!.clientSubmissionId).toBe(first!.clientSubmissionId);
+  });
+
+  it("shows the Worker's message in an alert when the send is refused, and keeps the text", async () => {
+    const { user } = renderDialog({
+      onSubmit: () =>
+        Promise.resolve({
+          ok: false,
+          error: 'unauthorized',
+          message: 'Sign in again to send feedback.',
+        }),
+    });
+
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Sign in again to send feedback.');
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(
+      'The roster spins forever.',
+    );
+  });
+
+  it('disables Send and announces the send while it is pending', async () => {
+    let settle!: (result: FeedbackResult) => void;
+    const onSubmit = vi.fn(() => new Promise<FeedbackResult>((resolve) => (settle = resolve)));
+    const { user } = renderDialog({ onSubmit });
+
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const sending = screen.getByRole('button', { name: /sending/i }) as HTMLButtonElement;
+    expect(sending.disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toMatch(/sending your feedback/i);
+    await user.click(sending);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    settle({ ok: true, id: 'fb_1' });
+    await screen.findByRole('button', { name: 'Done' });
+  });
+
+  it('confirms a send with focus on Done, then starts a fresh draft with a new id', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await fillIn(user);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const done = await screen.findByRole('button', { name: 'Done' });
+    await waitFor(() => expect(document.activeElement).toBe(done));
+    expect(screen.getByText(/thanks/i)).toBeTruthy();
+
+    await user.click(done);
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText('Bug') as HTMLInputElement).checked).toBe(false);
+    await fillIn(user, 'Second thought.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const [first, second] = await Promise.all(onSubmit.mock.calls.map(([form]) => decoded(form)));
+    expect(second!.clientSubmissionId).not.toBe(first!.clientSubmissionId);
+  });
+
+  /** An app's menu button that opens the dialog, as an app mounts it. */
+  function App({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Help
+        </button>
+        <FeedbackDialog
+          open={open}
+          onOpenChange={(next) => {
+            onOpenChange(next);
+            setOpen(next);
+          }}
+          route="/roster"
+          appVersion="1.4.2"
+          onSubmit={() => Promise.resolve({ ok: true, id: 'fb_1' })}
+        />
+      </>
+    );
+  }
+
+  async function openFromMenu() {
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+    const user = userEvent.setup();
+    render(<App onOpenChange={onOpenChange} />);
+    const opener = screen.getByRole('button', { name: 'Help' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Send feedback' }) as HTMLDialogElement;
+    return { user, opener, dialog, onOpenChange };
+  }
+
+  it('opens as a modal dialog with focus on the first field', async () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal');
+    const { dialog } = await openFromMenu();
+
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByLabelText('Bug'));
+    showModal.mockRestore();
+  });
+
+  it.each([
+    ['Escape', async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'the close button',
+      async (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Close' })),
+    ],
+  ])('closes on %s and returns focus to the opener', async (_, close) => {
+    const { user, opener, dialog, onOpenChange } = await openFromMenu();
+
+    await close(user);
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('closes on a click on the backdrop, not on one inside the panel', async () => {
+    const { user, dialog, onOpenChange } = await openFromMenu();
+
+    await user.click(screen.getByLabelText('Message'));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.click(dialog);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps the draft and its id when closed without sending', async () => {
+    const { user, opener } = await openFromMenu();
+
+    await fillIn(user);
+    await user.keyboard('{Escape}');
+    await user.click(opener);
+
+    expect((screen.getByLabelText('Message') as HTMLTextAreaElement).value).toBe(
+      'The roster spins forever.',
+    );
+    expect((screen.getByLabelText('Bug') as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe('FeedbackDialog styling', () => {
+  const source = readFileSync('src/feedback/react.tsx', 'utf8'); // vitest runs from the repo root;
+  const classes = [...source.matchAll(/className="([^"]*)"/g)].flatMap((match) =>
+    match[1]!.split(/\s+/),
+  );
+
+  it('uses class names that are complete literals', () => {
+    expect(source).not.toMatch(/className=\{/);
+    expect(classes.length).toBeGreaterThan(20);
+  });
+
+  it('uses semantic tokens only: no primitive colours, hex values, pixel literals or dark: overrides', () => {
+    const primitive =
+      /(^|:)(bg|text|border|outline|ring|accent|fill|stroke|from|to|via|divide|placeholder|caret|decoration|shadow)-(white|navy|red|gray|slate|zinc|neutral|stone|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(\b|-|\/)/;
+    // BRANDING.md §9.2 Modals: the overlay is black at 50%. It is the one colour with no semantic token.
+    const allowed = new Set(['backdrop:bg-black/50']);
+    const offending = classes.filter(
+      (name) =>
+        !allowed.has(name) &&
+        (primitive.test(name) ||
+          /#[0-9a-f]{3,8}/i.test(name) ||
+          /\d+px/.test(name) ||
+          name.startsWith('dark:') ||
+          /(^|:)\w+-black/.test(name)),
+    );
+    expect(offending).toEqual([]);
+  });
+
+  it('gives every control a visible focus ring and a 44 px target', () => {
+    renderDialog();
+    const controls = screen
+      .getByRole('dialog')
+      .querySelectorAll<HTMLElement>('button, textarea, input');
+
+    // Array.from: tsconfig's lib has DOM but not DOM.Iterable.
+    for (const control of Array.from(controls)) {
+      const name = control.getAttribute('aria-label') ?? control.textContent ?? control.id;
+      // A radio or checkbox's 44 px target is its whole label; the input itself carries the ring.
+      const target = control.matches('input') ? control.closest('label')! : control;
+      expect(target.className, name).toMatch(/\b(min-h-11|size-11)\b/);
+      expect(control.className, name).toContain('focus-visible:outline-focus-ring');
+    }
+  });
+
+  it('respects reduced motion wherever it animates', () => {
+    const animated = classes.filter((name) => /^(transition|animate-|starting:)/.test(name));
+    expect(animated.length).toBeGreaterThan(0);
+    for (const line of source.split('\n').filter((l) => /className="[^"]*\btransition/.test(l))) {
+      expect(line).toMatch(/motion-reduce:transition-none/);
+    }
+  });
+});

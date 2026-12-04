@@ -18,6 +18,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics/testing` | For apps' tests only: `createFakeAnalytics`, a recording fake of the analytics client: the page views and key actions the real client would send under the same consent rules, and the signed-in subject, Organization and sign-outs the app set                                                                                                                                                                                                                                              | anywhere          |
 | `@scene-ready/commons/analytics/worker`  | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                       | Workers, browsers |
 | `@scene-ready/commons/feedback`          | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types and `FEEDBACK_MESSAGE_MAX_LENGTH`                                                                                                                                                                                   | anywhere          |
+| `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system Tailwind utilities: the app adds it to Tailwind's `@source`                                                                                                                                                                                                                                                  | browser, SSR      |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -37,7 +38,7 @@ npm builds the package on install (`prepare`). It writes git dependencies to `pa
 git config --global url."https://github.com/".insteadOf ssh://git@github.com/
 ```
 
-React is an optional peer dependency, needed only for `qr/react`.
+React is an optional peer dependency, needed only for `qr/react` and `feedback/react`.
 
 ## Use
 
@@ -172,7 +173,7 @@ Feedback goes browser → your app's route → the feedback Worker. To integrate
 1. Declare the service binding in the prod environment only, so dev builds have none and get `unavailable`: `"services": [{ "binding": "FEEDBACK", "service": "feedback", "entrypoint": "Intake" }]`.
 2. Declare `"version_metadata": { "binding": "CF_VERSION_METADATA" }`.
 3. Add `https://feedback.sceneready.app` to the oidc client's `resources`, so the access token from sign-in is a JWT the feedback Worker accepts. `accessToken` must be that token: an opaque token, or a JWT for your app's API only, comes back `unauthorized`, and ID tokens are never accepted.
-4. Add a server route. The browser posts `encodeFeedbackForm(payload)` to it; the route reads the token and the user's active org from your own session:
+4. Add a server route. The dialog posts its form to it; the route reads the token and the user's active org from your own session:
 
 ```ts
 import { decodeFeedbackForm, submitFeedback } from '@scene-ready/commons/feedback';
@@ -201,7 +202,27 @@ app.post('/api/feedback', async (c) => {
 });
 ```
 
-Show `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; the helper doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
+5. Mount the dialog where your help or account menu can open it, with the route **template** (never the filled-in URL) and your build label. `onSubmit` posts the form to the route above:
+
+```tsx
+import { FeedbackDialog } from '@scene-ready/commons/feedback/react';
+
+<FeedbackDialog
+  open={feedbackOpen}
+  onOpenChange={setFeedbackOpen}
+  route="/orgs/$orgSlug/schedules/$id"
+  appVersion={import.meta.env.VITE_APP_VERSION}
+  onSubmit={(form) => fetch('/api/feedback', { method: 'POST', body: form }).then((r) => r.json())}
+/>;
+```
+
+6. Add one line to your app's main CSS file, after the design system's imports, so Tailwind generates the dialog's classes. Adjust the path to where the CSS file sits. **Without it the dialog renders unstyled, with no error.**
+
+```css
+@source "../node_modules/@scene-ready/commons/dist/feedback";
+```
+
+The dialog shows `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; the helper doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
 
 ## What belongs here
 
