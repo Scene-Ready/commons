@@ -29,10 +29,18 @@ export interface AnalyticsOptions {
   debug?: boolean;
 }
 
+/** What a page view may carry beyond its URL: the origin of the page framing an Embed. */
+export interface PageviewExtra {
+  embed_host?: string;
+}
+
 export interface Analytics {
   /** Counts a page view of `url` (normally `location.href`). Those before PostHog loads are folded into one. */
-  pageview(url: string, extra?: { embed_host?: string }): void;
-  /** The visitor's PostHog id, for sign-up links to auth; `null` when off or not yet loaded. */
+  pageview(url: string, extra?: PageviewExtra): void;
+  /**
+   * The visitor's PostHog id, for sign-up links to auth; `null` when off, and
+   * until PostHog has loaded, so read it when the link is followed.
+   */
   distinctId(): string | null;
   /**
    * The person is signed in. `consent` returns auth's `analytics` claim and is
@@ -68,26 +76,16 @@ export interface PostHogClient {
   identify(distinctId: string): void;
   group(type: string, key: string): void;
   resetGroups(): void;
-  reset(): void;
+  /** With `true`, forgets the device id too. */
+  reset(resetDeviceId?: boolean): void;
   get_distinct_id(): string;
   get_property(name: string): unknown;
 }
 
-interface PostHogConfig {
-  api_host: string;
-  ui_host: string;
-  person_profiles: 'identified_only';
-  autocapture: false;
-  capture_pageview: false;
-  capture_pageleave: false;
-  disable_session_recording: true;
-  disable_surveys: true;
-  advanced_disable_feature_flags: true;
-  advanced_disable_flags: true;
-  debug: false;
-  __extensionClasses: Record<string, never>;
+/** The settings the client passes; the rest are posthog-js's defaults. */
+type PostHogConfig = Record<string, unknown> & {
   before_send(event: AnalyticsEvent | null): AnalyticsEvent | null;
-}
+};
 
 const UI_HOST = 'https://us.posthog.com';
 const GROUP_TYPE = 'organization';
@@ -141,7 +139,7 @@ class Client implements Analytics {
   #person: string | null = null;
   #group: string | null = null;
   #resetOnLoad = false;
-  #pendingPageview: { url: string; extra?: { embed_host?: string } } | null = null;
+  #pendingPageview: { url: string; extra?: PageviewExtra } | null = null;
   #pendingCaptures: [string, Record<string, string>][] = [];
 
   constructor(key: string, options: AnalyticsOptions, env: Environment) {
@@ -154,9 +152,9 @@ class Client implements Analytics {
     });
   }
 
-  pageview(url: string, extra?: { embed_host?: string }): void {
+  pageview(url: string, extra?: PageviewExtra): void {
     const absolute = new URL(url, this.#env.pageUrl()).href;
-    const posthog = this.#ready();
+    const posthog = this.#syncedPostHog();
     if (this.#level() === 'none') {
       this.#pendingPageview = null;
       return;
@@ -169,7 +167,7 @@ class Client implements Analytics {
   }
 
   distinctId(): string | null {
-    const posthog = this.#ready();
+    const posthog = this.#syncedPostHog();
     if (!posthog || this.#level() === 'none') return null;
     return posthog.get_distinct_id();
   }
@@ -186,17 +184,17 @@ class Client implements Analytics {
     };
     this.#session = session;
     this.#pendingCaptures = [];
-    this.#ready();
+    this.#syncedPostHog();
     const active = () => this.#session === session;
     return {
       setOrganization: (id) => {
         if (!active()) return;
         session.organizationId = id;
-        this.#ready();
+        this.#syncedPostHog();
       },
       capture: (name, ...[props]) => {
         if (!active()) return;
-        const posthog = this.#ready();
+        const posthog = this.#syncedPostHog();
         if (this.#level() !== 'identified') return;
         const properties = { ...(props as Record<string, string> | undefined) };
         if (posthog) posthog.capture(name, properties);
@@ -217,8 +215,11 @@ class Client implements Analytics {
     return this.#session ? this.#session.consent() : 'anonymous';
   }
 
-  /** PostHog, loaded and holding the person and group the level allows; `null` until then. */
-  #ready(): PostHogClient | null {
+  /**
+   * PostHog, holding the person and group the level allows now; `null` until
+   * it has loaded, which this starts once the browser is idle.
+   */
+  #syncedPostHog(): PostHogClient | null {
     if (!this.#posthog) {
       this.#loadIfAllowed();
       return null;
@@ -259,9 +260,9 @@ class Client implements Analytics {
     this.#posthog = posthog;
     if (this.#resetOnLoad) {
       this.#resetOnLoad = false;
-      posthog.reset();
+      posthog.reset(true);
     }
-    posthog.register({ app: this.#options.app });
+    this.#registerApp(posthog);
     // What earlier page loads left in PostHog's cookie.
     this.#person =
       posthog.get_property('$user_state') === 'identified' ? posthog.get_distinct_id() : null;
@@ -296,13 +297,18 @@ class Client implements Analytics {
     }
   }
 
-  /** Forgets the person, the group and the cookie's id; `app` is registered again. */
+  /** Forgets the person, the group and the cookie's ids, device id included; `app` is registered again. */
   #reset(): void {
     const posthog = this.#posthog!;
-    posthog.reset();
-    posthog.register({ app: this.#options.app });
+    posthog.reset(true);
+    this.#registerApp(posthog);
     this.#person = null;
     this.#group = null;
+  }
+
+  /** `app` as a super property; `reset` clears super properties, so it is registered again after each. */
+  #registerApp(posthog: PostHogClient): void {
+    posthog.register({ app: this.#options.app });
   }
 
   /**

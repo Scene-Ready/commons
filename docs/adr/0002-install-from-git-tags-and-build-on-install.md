@@ -17,4 +17,4 @@ The repo is public, so installs need no credentials on a developer machine, in G
 ## Consequences
 
 - npm records git dependencies in `package-lock.json` as `git+ssh://` URLs. CI without an SSH key runs `git config --global url."https://github.com/".insteadOf ssh://git@github.com/` before `npm ci`.
-- `typescript` is a dev dependency that git installs pull in to build. Keep the build to plain `tsc`.
+- `typescript` is a dev dependency that git installs pull in to build. Keep the build to plain `tsc`, apart from analytics' browser files, which esbuild bundles ([ADR-0009](0009-analytics-bundles-posthog-at-build.md)).

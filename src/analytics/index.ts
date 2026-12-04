@@ -13,6 +13,7 @@ export type {
   AnalyticsOptions,
   ConsentLevel,
   EventsOf,
+  PageviewExtra,
   SignedInAnalytics,
 } from './client';
 export { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub';

@@ -144,11 +144,7 @@ class Scrubber {
       if (this.#keptQuery.includes(name)) kept.append(name, value);
     });
     const query = kept.toString();
-    return `${origin}${this.path(url.pathname)}${query ? `?${query}` : ''}`;
-  }
-
-  path(pathname: string): string {
-    return this.#pathTemplate(pathname);
+    return `${origin}${this.#pathTemplate(url.pathname)}${query ? `?${query}` : ''}`;
   }
 
   /** A property's value as sent, or `undefined` to drop it. */
@@ -160,7 +156,7 @@ class Scrubber {
       return url ? this.url(url, pageOrigin) : undefined;
     }
     if (name.includes('pathname')) {
-      return typeof value === 'string' ? this.path(value) : undefined;
+      return typeof value === 'string' ? this.#pathTemplate(value) : undefined;
     }
     return value;
   }

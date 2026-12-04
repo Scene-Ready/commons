@@ -1,8 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnalyticsEvent } from '../src/analytics';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { scrubEvent, type AnalyticsEvent, type ScrubOptions } from '../src/analytics';
 
 /**
- * The browser client through its public API, with a fake in place of
+ * `@scene-ready/commons/analytics`: the scrubber, the browser client and the
+ * files the build ships.
+ *
+ * The browser client is driven through its public API, with a fake in place of
  * posthog-js. The fake runs every event through the client's `before_send`, as
  * posthog-js does, and keeps what survives: the tests assert on what would
  * leave for PostHog.
@@ -18,13 +26,15 @@ const posthog = vi.hoisted(() => {
     sent: [] as AnalyticsEvent[],
     /** Persistence: what posthog-js keeps in its cookie and localStorage between page loads. */
     distinctId: 'anon-1',
+    deviceId: 'device-1',
     identified: false,
     groups: {} as Record<string, string>,
     superProperties: {} as Record<string, unknown>,
     counter: 1,
-    reset() {
+    reset(resetDeviceId = false) {
       fake.counter += 1;
       fake.distinctId = `anon-${fake.counter}`;
+      if (resetDeviceId) fake.deviceId = `device-${fake.counter}`;
       fake.identified = false;
       fake.groups = {};
       fake.superProperties = {};
@@ -45,6 +55,7 @@ const posthog = vi.hoisted(() => {
             $referrer: 'https://forum.example.org/t/42',
             title: 'Eagle Trail FD',
             distinct_id: fake.distinctId,
+            $device_id: fake.deviceId,
             ...fake.superProperties,
             ...(Object.keys(fake.groups).length ? { $groups: { ...fake.groups } } : {}),
             ...properties,
@@ -69,8 +80,8 @@ const posthog = vi.hoisted(() => {
       resetGroups() {
         fake.groups = {};
       },
-      reset() {
-        fake.reset();
+      reset(resetDeviceId?: boolean) {
+        fake.reset(resetDeviceId);
       },
       get_distinct_id() {
         return fake.distinctId;
@@ -88,6 +99,77 @@ const posthog = vi.hoisted(() => {
 vi.mock('../src/analytics/posthog', () => ({ default: posthog.client }));
 
 const ORIGIN = 'https://platform.sceneready.app';
+const TOKEN = 'Zq8xK3vR-tP_9mWn2LbYc';
+const SLUG = 'eagle-trail-fd';
+const RECORD = 'sch_7f3a9c1e';
+const SCENE = 'scene-4b2d';
+const SECRETS = [TOKEN, SLUG, RECORD, SCENE];
+
+/** A router's matcher, written out by hand as an app's routes would be. */
+function pathTemplate(pathname: string): string {
+  const parts = pathname.split('/').filter(Boolean);
+  if (parts[0] === 'org' && parts[2] === 'schedules' && parts[3]) {
+    return '/org/:slug/schedules/:id';
+  }
+  if (parts[0] === 'org' && parts.length === 2) return '/org/:slug';
+  if (parts[0]?.toLowerCase() === 's' && parts[1]) return '/s/:token';
+  if (parts[0] === 'e' && parts[1] === 'example' && parts[2]) return '/e/example/:id';
+  if (parts[0] === 'e' && parts[1]) return '/e/:token';
+  return pathname;
+}
+
+const OPTIONS: ScrubOptions = { pathTemplate };
+
+function pageviewEvent(url: string, extra: Record<string, unknown> = {}): AnalyticsEvent {
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    // An unparseable URL keeps its raw text.
+  }
+  return {
+    uuid: '0192-uuid',
+    event: '$pageview',
+    properties: {
+      $current_url: url,
+      $pathname: pathname,
+      $host: 'platform.sceneready.app',
+      $referrer: '$direct',
+      $referring_domain: '$direct',
+      title: 'Eagle Trail FD - Schedules',
+      distinct_id: '0192-anon',
+      ...extra,
+    },
+  };
+}
+
+function scrubbed(url: string, extra: Record<string, unknown> = {}, options = OPTIONS) {
+  const out = scrubEvent(pageviewEvent(url, extra), options);
+  if (!out) throw new Error(`dropped ${url}`);
+  return out;
+}
+
+/** Routes and query shapes, against the URL that's sent. */
+const ROUTES: [string, string, string][] = [
+  ['a schedule in an Org', `/org/${SLUG}/schedules/${RECORD}`, '/org/:slug/schedules/:id'],
+  ['an Org home', `/org/${SLUG}?tab=members`, '/org/:slug'],
+  ['a Share link from an Embed', `/s/${TOKEN}?scene=${SCENE}&via=embed`, '/s/:token?via=embed'],
+  ['a Share link from a QR code', `/s/${TOKEN}?via=qr`, '/s/:token?via=qr'],
+  ['an Embed with its Scene', `/e/${TOKEN}?theme=dark&scene=${SCENE}`, '/e/:token'],
+  ['a Worked example Embed', '/e/example/z-rig', '/e/example/:id'],
+  ['a help topic', '/help/canvas-scenes', '/help/canvas-scenes'],
+  ['the front page', '/', '/'],
+  ['a fragment', '/help/canvas-scenes#switching', '/help/canvas-scenes'],
+  [
+    'campaign tags',
+    '/?utm_source=newsletter&utm_medium=email&utm_campaign=fall&utm_term=x&utm_content=y&via=qr',
+    '/?utm_source=newsletter&utm_medium=email&utm_campaign=fall&via=qr',
+  ],
+  ['click ids', '/?gclid=abc&fbclid=def&via=qr', '/?via=qr'],
+  ['an unknown parameter', '/help?q=pulley&token=x', '/help'],
+  ['the sign-in callback', '/callback?code=abc&state=def', '/callback'],
+];
+
 const KEY = 'phc_test_key';
 const SUBJECT = 'usr_1';
 const ORG = 'org_1';
@@ -99,14 +181,6 @@ type Events = {
 
 let idle: (() => void)[] = [];
 const info = vi.fn();
-
-function pathTemplate(pathname: string): string {
-  const parts = pathname.split('/').filter(Boolean);
-  if (parts[0] === 'org' && parts[2] === 'schedules' && parts[3]) {
-    return '/org/:slug/schedules/:id';
-  }
-  return pathname;
-}
 
 /** A fresh page load: the module and its one client start over; persistence stays. */
 async function startAt(
@@ -145,7 +219,7 @@ beforeEach(() => {
   posthog.inits = [];
   posthog.sent = [];
   posthog.counter = 1;
-  posthog.reset();
+  posthog.reset(true);
   idle = [];
   info.mockClear();
   vi.stubGlobal('window', {
@@ -215,7 +289,7 @@ describe('a public page', () => {
     });
 
     expect(posthog.sent.map((e) => e.properties.$current_url)).toEqual([
-      `${ORIGIN}/e/abc?example=y-hang`,
+      `${ORIGIN}/e/:token?example=y-hang`,
     ]);
     expect(posthog.sent[0].properties.embed_host).toBe('https://forum.example.org');
   });
@@ -405,6 +479,7 @@ describe('signing out', () => {
     const pageview = posthog.sent[2];
     expect(pageview.properties.distinct_id).not.toBe(SUBJECT);
     expect(pageview.properties.distinct_id).not.toBe('anon-2');
+    expect(pageview.properties.$device_id).not.toBe(posthog.sent[0].properties.$device_id);
     expect(pageview.properties).not.toHaveProperty('$groups');
     expect(pageview.properties.app).toBe('sceneready');
   });
@@ -477,5 +552,303 @@ describe("the app's events, typed", () => {
     // @ts-expect-error: a required property left out
     signedIn.capture('staff added');
     expect(posthog.sent).toHaveLength(0);
+  });
+});
+
+// The scrubber: the client's `before_send`. Every URL-bearing property is
+// rewritten in the browser, so record ids, Org slugs and Share link tokens never
+// leave it. Moved from rigprep-sim's `analyticsScrub.test.ts`; the path now
+// comes from the app's router (`pathTemplate`), not from rules in here.
+
+describe('scrubEvent: the URL that is sent', () => {
+  it.each(ROUTES)('%s', (_name, path, sent) => {
+    const out = scrubbed(`${ORIGIN}${path}`);
+    expect(out.properties.$current_url).toBe(`${ORIGIN}${sent}`);
+    expect(out.properties.$pathname).toBe(sent.split('?')[0]);
+  });
+
+  it("keeps the app's own parameters too", () => {
+    const out = scrubbed(
+      `${ORIGIN}/app?example=y-hang&doc=${RECORD}&via=example-embed`,
+      {},
+      {
+        pathTemplate,
+        keptQuery: ['example'],
+      },
+    );
+    expect(out.properties.$current_url).toBe(`${ORIGIN}/app?example=y-hang&via=example-embed`);
+  });
+
+  it('never sends a record id, an Org slug, a token or a Scene', () => {
+    for (const [, path] of ROUTES) {
+      const out = scrubEvent(
+        pageviewEvent(`${ORIGIN}${path}`, {
+          $referrer: `${ORIGIN}${path}`,
+          $initial_referrer: `${ORIGIN}${path}`,
+          $prev_pageview_pathname: `/org/${SLUG}/schedules/${RECORD}`,
+          $initial_current_url: `${ORIGIN}${path}`,
+          $session_entry_url: `${ORIGIN}${path}`,
+          $set_once: { $initial_current_url: `${ORIGIN}${path}` },
+        }),
+        OPTIONS,
+      );
+      const text = JSON.stringify(out);
+      for (const secret of SECRETS) expect(text).not.toContain(secret);
+    }
+  });
+
+  it('drops an event whose path the router cannot template', () => {
+    const throwing: ScrubOptions = {
+      pathTemplate: () => {
+        throw new Error('no route');
+      },
+    };
+    expect(scrubEvent(pageviewEvent(`${ORIGIN}/org/${SLUG}`), throwing)).toBeNull();
+  });
+});
+
+describe('scrubEvent: campaign tags on page views', () => {
+  it('keeps utm_source, utm_medium and utm_campaign as properties', () => {
+    const out = scrubbed(`${ORIGIN}/?utm_source=newsletter&utm_medium=email&utm_campaign=fall`);
+    expect(out.properties).toMatchObject({
+      utm_source: 'newsletter',
+      utm_medium: 'email',
+      utm_campaign: 'fall',
+    });
+  });
+
+  it('keeps them when posthog-js has added them itself', () => {
+    const out = scrubbed(`${ORIGIN}/?utm_source=newsletter`, {
+      utm_source: 'newsletter',
+      utm_term: 'rope',
+      utm_content: 'banner',
+    });
+    expect(out.properties.utm_source).toBe('newsletter');
+    expect(out.properties).not.toHaveProperty('utm_term');
+    expect(out.properties).not.toHaveProperty('utm_content');
+  });
+});
+
+describe('scrubEvent: referrers', () => {
+  it.each([
+    [
+      'a path and query',
+      'https://forum.example.org/t/rigging/42?page=2',
+      'https://forum.example.org',
+    ],
+    ['a fragment', 'https://school.example.edu/course#week-3', 'https://school.example.edu'],
+    ['a port', 'http://localhost:4000/lesson', 'http://localhost:4000'],
+    ['our own page', `${ORIGIN}/org/${SLUG}/schedules/${RECORD}`, ORIGIN],
+    ['an app', 'android-app://com.google.android.gm/', 'android-app://com.google.android.gm'],
+  ])('cuts one with %s to its origin', (_name, referrer, origin) => {
+    const out = scrubbed(`${ORIGIN}/`, { $referrer: referrer, $initial_referrer: referrer });
+    expect(out.properties.$referrer).toBe(origin);
+    expect(out.properties.$initial_referrer).toBe(origin);
+  });
+
+  it('keeps a direct visit as direct', () => {
+    const out = scrubbed(`${ORIGIN}/`, { $initial_referrer: '$direct' });
+    expect(out.properties.$referrer).toBe('$direct');
+    expect(out.properties.$initial_referrer).toBe('$direct');
+  });
+
+  it('drops a referrer it cannot parse, but keeps the page view', () => {
+    const out = scrubbed(`${ORIGIN}/`, { $referrer: 'not a url' });
+    expect(out.properties).not.toHaveProperty('$referrer');
+  });
+
+  it('drops the search keyword taken from the referrer', () => {
+    const out = scrubbed(`${ORIGIN}/`, { $search_engine: 'google', ph_keyword: 'eagle trail' });
+    expect(out.properties).not.toHaveProperty('ph_keyword');
+    expect(out.properties.$search_engine).toBe('google');
+  });
+});
+
+describe('scrubEvent: other properties', () => {
+  it('drops the page title, which can hold a record name', () => {
+    const out = scrubbed(`${ORIGIN}/e/${TOKEN}`, { $title: 'Eagle Trail lower' });
+    expect(out.properties).not.toHaveProperty('title');
+    expect(out.properties).not.toHaveProperty('$title');
+  });
+
+  it('templates the previous page path', () => {
+    const out = scrubbed(`${ORIGIN}/`, { $prev_pageview_pathname: `/s/${TOKEN}` });
+    expect(out.properties.$prev_pageview_pathname).toBe('/s/:token');
+  });
+
+  it('drops person and group updates, and entry and click-id properties', () => {
+    const event = pageviewEvent(`${ORIGIN}/`, {
+      gclid: 'abc',
+      fbclid: 'def',
+      $initial_utm_source: 'newsletter',
+      $initial_pathname: `/s/${TOKEN}`,
+      $session_entry_url: `${ORIGIN}/s/${TOKEN}`,
+      $set: { email: 'someone@example.org' },
+      $set_once: { $initial_referrer: 'https://x.example/' },
+      $group_set: { name: 'Eagle Trail FD' },
+    });
+    const out = scrubEvent(
+      { ...event, $set: { name: 'Someone' }, $set_once: { $initial_current_url: ORIGIN } },
+      OPTIONS,
+    );
+    expect(out).not.toBeNull();
+    for (const key of [
+      'gclid',
+      'fbclid',
+      '$initial_utm_source',
+      '$initial_pathname',
+      '$session_entry_url',
+      '$set',
+      '$set_once',
+      '$group_set',
+    ]) {
+      expect(out!.properties).not.toHaveProperty(key);
+    }
+    expect(out).not.toHaveProperty('$set');
+    expect(out).not.toHaveProperty('$set_once');
+  });
+
+  it('scrubs any other URL property, and cuts one on another site to its origin', () => {
+    const out = scrubbed(`${ORIGIN}/`, {
+      $some_new_url: `${ORIGIN}/s/${TOKEN}?doc=${RECORD}&via=qr#x`,
+      $elsewhere_url: `https://other.example/s/${TOKEN}`,
+      $another_pathname: `/e/${TOKEN}`,
+    });
+    expect(out.properties.$some_new_url).toBe(`${ORIGIN}/s/:token?via=qr`);
+    expect(out.properties.$elsewhere_url).toBe('https://other.example');
+    expect(out.properties.$another_pathname).toBe('/e/:token');
+  });
+
+  it('keeps the host, the Embed host, the groups and the rest', () => {
+    const out = scrubbed(`${ORIGIN}/e/${TOKEN}`, {
+      embed_host: 'https://forum.example.org',
+      $browser: 'Firefox',
+      $groups: { organization: 'org_1' },
+      app: 'sceneready',
+    });
+    expect(out.properties.$host).toBe('platform.sceneready.app');
+    expect(out.properties.embed_host).toBe('https://forum.example.org');
+    expect(out.properties.$browser).toBe('Firefox');
+    expect(out.properties.$groups).toEqual({ organization: 'org_1' });
+    expect(out.properties.app).toBe('sceneready');
+    expect(out.uuid).toBe('0192-uuid');
+    expect(out.event).toBe('$pageview');
+  });
+
+  it('does not change the event it is given', () => {
+    const event = pageviewEvent(`${ORIGIN}/s/${TOKEN}?scene=${SCENE}`);
+    const before = JSON.stringify(event);
+    scrubEvent(event, OPTIONS);
+    expect(JSON.stringify(event)).toBe(before);
+  });
+});
+
+describe('scrubEvent: events it cannot make safe', () => {
+  it.each([
+    ['an unparseable URL', 'not a url'],
+    ['a relative URL', `/s/${TOKEN}`],
+    ['an empty URL', ''],
+  ])('drops an event with %s', (_name, url) => {
+    expect(scrubEvent(pageviewEvent(url), OPTIONS)).toBeNull();
+  });
+
+  it('drops an event with no URL', () => {
+    const event = pageviewEvent(`${ORIGIN}/`);
+    delete event.properties.$current_url;
+    expect(scrubEvent(event, OPTIONS)).toBeNull();
+  });
+
+  it('passes a dropped event on as dropped', () => {
+    expect(scrubEvent(null, OPTIONS)).toBeNull();
+  });
+});
+
+// The browser files: the starter and the PostHog file it loads when idle, built
+// by `scripts/build-analytics.js` and copied into a site by
+// `scene-ready-analytics-assets`.
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const BIN = join(ROOT, 'bin/scene-ready-analytics-assets.js');
+let copied: string;
+
+describe('the files the build ships', () => {
+  beforeAll(() => {
+    execFileSync('node', ['scripts/build-analytics.js'], { cwd: ROOT });
+    copied = join(mkdtempSync(join(tmpdir(), 'analytics-assets-')), 'assets');
+    execFileSync('node', [BIN, copied], { cwd: ROOT });
+  }, 60_000);
+
+  describe('scene-ready-analytics-assets', () => {
+    it('copies the starter and the PostHog file into the directory it is given', () => {
+      expect(readdirSync(copied).sort()).toEqual(['analytics-posthog.js', 'analytics.js']);
+    });
+
+    it('refuses to run without a directory', () => {
+      const run = spawnSync('node', [BIN], { cwd: ROOT, encoding: 'utf8' });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('Usage: scene-ready-analytics-assets <dir>');
+    });
+
+    it('ships the command and the built files in the package', () => {
+      const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+      expect(pkg.dependencies).not.toHaveProperty('posthog-js');
+      const [packed] = JSON.parse(
+        execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+      );
+      const files = packed.files.map((f: { path: string }) => f.path);
+      expect(files).toEqual(
+        expect.arrayContaining([
+          'bin/scene-ready-analytics-assets.js',
+          'dist/analytics/posthog.js',
+          'dist/analytics/assets/analytics.js',
+          'dist/analytics/assets/analytics-posthog.js',
+        ]),
+      );
+    });
+  });
+
+  describe('the starter', () => {
+    it('imports nothing but the PostHog file next to it', () => {
+      const source = readFileSync(join(copied, 'analytics.js'), 'utf8');
+      const imports = [...source.matchAll(/\bimport\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]);
+      expect(imports).toEqual(['./analytics-posthog.js']);
+    });
+
+    it('exports the client, which does nothing outside a browser', async () => {
+      const starter = await import(pathToFileURL(join(copied, 'analytics.js')).href);
+      const analytics = starter.startAnalytics({
+        app: 'homepage',
+        key: 'phc_test',
+        pathTemplate: (p: string) => p,
+      });
+      expect(analytics.distinctId()).toBeNull();
+      const out = starter.scrubEvent(
+        {
+          uuid: 'u',
+          event: '$pageview',
+          properties: { $current_url: `${ORIGIN}/help?q=rope&via=qr` },
+        },
+        { pathTemplate: (p: string) => p },
+      );
+      expect(out.properties.$current_url).toBe(`${ORIGIN}/help?via=qr`);
+    });
+  });
+
+  describe('the PostHog file', () => {
+    it('holds posthog-js, with no import of its own', () => {
+      const source = readFileSync(join(copied, 'analytics-posthog.js'), 'utf8');
+      expect(source).not.toMatch(/\bimport\s*\(?\s*["']/);
+      expect(source).toContain('posthog-js');
+    });
+
+    it('is the same file the bundled entry point loads', () => {
+      expect(readFileSync(join(copied, 'analytics-posthog.js'), 'utf8')).toBe(
+        readFileSync(join(ROOT, 'dist/analytics/posthog.js'), 'utf8'),
+      );
+    });
   });
 });
