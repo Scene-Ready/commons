@@ -62,8 +62,7 @@ export interface FakeAnalytics<E extends EventsOf<E> = AnalyticsEvents> extends 
   /**
    * The person page views and key actions go to now, as the real client holds
    * them: the `identifiedAs` option on a public page, until `signOut` or
-   * `signedOut`; the
-   * subject while the level is `identified`; otherwise `null`.
+   * `signedOut`; the subject while the level is `identified`; otherwise `null`.
    */
   readonly person: string | null;
   /** How many times a live handle signed out. */
