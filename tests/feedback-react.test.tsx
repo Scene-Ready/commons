@@ -357,16 +357,13 @@ describe('FeedbackDialog styling', () => {
   it('uses semantic tokens only: no primitive colours, hex values, pixel literals or dark: overrides', () => {
     const primitive =
       /(^|:)(bg|text|border|outline|ring|accent|fill|stroke|from|to|via|divide|placeholder|caret|decoration|shadow)-(white|navy|red|gray|slate|zinc|neutral|stone|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)(\b|-|\/)/;
-    // BRANDING.md §9.2 Modals: the overlay is black at 50%. It is the one colour with no semantic token.
-    const allowed = new Set(['backdrop:bg-black/50']);
     const offending = classes.filter(
       (name) =>
-        !allowed.has(name) &&
-        (primitive.test(name) ||
-          /#[0-9a-f]{3,8}/i.test(name) ||
-          /\d+px/.test(name) ||
-          name.startsWith('dark:') ||
-          /(^|:)\w+-black/.test(name)),
+        primitive.test(name) ||
+        /#[0-9a-f]{3,8}/i.test(name) ||
+        /\d+px/.test(name) ||
+        name.startsWith('dark:') ||
+        /(^|:)\w+-black/.test(name),
     );
     expect(offending).toEqual([]);
   });
