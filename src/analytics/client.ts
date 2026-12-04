@@ -48,6 +48,14 @@ export interface Analytics {
    */
   distinctId(): string | null;
   /**
+   * Nobody is signed in on this page load: the app's session check found no
+   * session, as after a sign-out in another app or an expired session. Forgets
+   * a person and group an earlier page load identified, and the cookie's ids,
+   * as `signOut` does; ends a `signIn` made on this page load. A visitor no
+   * page load identified keeps their device id. A public page doesn't call it.
+   */
+  signedOut(): void;
+  /**
    * The person is signed in. `consent` returns auth's `analytics` claim and is
    * read each time something would be sent, so a refreshed claim takes effect;
    * without it, the level is `none`.
@@ -116,6 +124,7 @@ interface Session {
 export const OFF: Analytics = {
   pageview() {},
   distinctId: () => null,
+  signedOut() {},
   signIn: () => ({ setOrganization() {}, capture() {}, signOut() {} }),
 };
 
@@ -144,6 +153,8 @@ class Client implements Analytics {
   #person: string | null = null;
   #group: string | null = null;
   #resetOnLoad = false;
+  /** `signedOut` before PostHog loaded: forget whoever its cookie holds. */
+  #forgetOnLoad = false;
   #pendingPageview: { url: string; extra?: PageviewExtra } | null = null;
   #pendingCaptures: [string, Record<string, string>][] = [];
 
@@ -189,6 +200,8 @@ class Client implements Analytics {
     };
     this.#session = session;
     this.#pendingCaptures = [];
+    // `#sync` forgets a cookie's person who isn't this one.
+    this.#forgetOnLoad = false;
     this.#syncedPostHog();
     const active = () => this.#session === session;
     return {
@@ -213,6 +226,13 @@ class Client implements Analytics {
         else this.#resetOnLoad = true;
       },
     };
+  }
+
+  signedOut(): void {
+    this.#session = null;
+    this.#pendingCaptures = [];
+    if (!this.#posthog) this.#forgetOnLoad = true;
+    else if (this.#person !== null || this.#group !== null) this.#reset();
   }
 
   /** The level now: a signed-in person's claim, or page views only on a public page. */
@@ -273,6 +293,10 @@ class Client implements Analytics {
       posthog.get_property('$user_state') === 'identified' ? posthog.get_distinct_id() : null;
     const groups = posthog.get_property('$groups') as Record<string, string> | undefined;
     this.#group = groups?.[GROUP_TYPE] ?? null;
+    if (this.#forgetOnLoad) {
+      this.#forgetOnLoad = false;
+      if (this.#person !== null || this.#group !== null) this.#reset();
+    }
     this.#sync(posthog);
 
     const pageview = this.#pendingPageview;
