@@ -150,6 +150,15 @@ describe('FeedbackDialog', () => {
     expect(descriptionOf(screen.getByLabelText('Message'))).toContain('9,000 / 10,000');
   });
 
+  it('counts characters as the Worker does, so 10,000 emoji are within the limit', async () => {
+    const { user, onSubmit } = renderDialog();
+
+    await fillIn(user, '🚒'.repeat(FEEDBACK_MESSAGE_MAX_LENGTH));
+    expect(descriptionOf(screen.getByLabelText('Message'))).toContain('10,000 / 10,000');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('sends a message exactly at the limit', async () => {
     const { user, onSubmit } = renderDialog();
 
