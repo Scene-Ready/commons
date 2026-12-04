@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.17.0 — 2026-12-04
+
+- `feedback`: New entry point, for an app's backend to send a user's feedback to the feedback Worker's `Intake` entrypoint over its `FEEDBACK` service binding (commons#50). `submitFeedback({ binding, accessToken, request, versionMetadata, snapshot, payload })` adds `context.userAgent` from the request and `context.workerVersionId` from the app's `version_metadata` binding, puts the app's own `snapshot` of the user's active org on the submission (never one from the browser), and returns the binding's `FeedbackResult` unchanged. With no binding, as in dev builds, it resolves to `unavailable` without throwing. `encodeFeedbackForm` (browser) and `decodeFeedbackForm` (the app's route) carry the browser's `FeedbackPayload` and any files as `multipart/form-data`; decoding checks only the form's structure, the Worker validates the fields. The submission and result types (`FeedbackSubmission`, `FeedbackSnapshot`, `FeedbackResult`, `FeedbackBinding`) mirror `Intake`'s and now live here, with `FEEDBACK_MESSAGE_MAX_LENGTH`. No new dependency.
+
 ## 0.16.1 — 2026-12-04
 
 - Every entry point now loads under plain Node, not just through a bundler (commons#70). The built `refs`, `events`, `qr`, `qr/react`, `outbox`, `oidc` and `analytics` imported their own files without a `.js` extension, which Node's ESM loader refuses, so an app's SSR or prerender step that hands `node_modules` to Node failed with `ERR_MODULE_NOT_FOUND`. Apps that worked around it with Vite's `ssr.noExternal: ['@scene-ready/commons']` can drop that line. `src` is now typechecked as `NodeNext`, and CI imports every entry point from `dist/` under Node (`npm run check:exports`). No API change.
