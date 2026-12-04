@@ -231,7 +231,7 @@ export function FeedbackDialog({
         if (event.target === event.currentTarget && pressedBackdrop.current) close();
         pressedBackdrop.current = false;
       }}
-      className="m-auto w-full max-w-120 rounded-xl bg-elevated p-0 font-sans text-primary shadow-2xl backdrop:bg-black/50 transition-[opacity,scale] duration-(--duration-normal) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
+      className="m-auto w-full max-w-120 rounded-xl bg-elevated p-0 font-sans text-primary shadow-2xl backdrop:bg-overlay transition-[opacity,scale] duration-(--duration-normal) ease-out starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
     >
       <div className="flex flex-col">
         <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">

@@ -217,7 +217,7 @@ import { FeedbackDialog } from '@scene-ready/commons/feedback/react';
 />;
 ```
 
-6. Add one line to your app's main CSS file, after the design system's imports, so Tailwind generates the dialog's classes. Adjust the path to where the CSS file sits. **Without it the dialog renders unstyled, with no error.**
+6. Use `@scene-ready/design-system` v0.14.0 or later (the dialog's backdrop is its `bg-overlay`), and add one line to your app's main CSS file, after the design system's imports, so Tailwind generates the dialog's classes. Adjust the path to where the CSS file sits. **Without it the dialog renders unstyled, with no error.**
 
 ```css
 @source "../node_modules/@scene-ready/commons/dist/feedback";
