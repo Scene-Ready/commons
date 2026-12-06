@@ -305,20 +305,34 @@ describe('FeedbackDialog', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  /** The panel's box: a press on the dialog outside it is on the backdrop, inside it on its padding. */
+  function placePanel(dialog: HTMLDialogElement) {
+    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 100, y: 100, width: 480, height: 600 }),
+    );
+  }
+  const backdrop = { clientX: 20, clientY: 20 };
+  const padding = { clientX: 110, clientY: 110 }; // on the dialog element, inside its box
+
   it('closes on a click on the backdrop, not on one inside the panel', async () => {
     const { user, dialog, onOpenChange } = await openFromMenu();
+    placePanel(dialog);
 
     await user.click(screen.getByLabelText('Message'));
+    fireEvent.pointerDown(dialog, padding);
+    fireEvent.click(dialog, padding);
     expect(onOpenChange).not.toHaveBeenCalled();
-    await user.click(dialog);
+    fireEvent.pointerDown(dialog, backdrop);
+    fireEvent.click(dialog, backdrop);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('stays open when a text selection is dragged out of the panel and released on the backdrop', async () => {
     const { dialog, onOpenChange } = await openFromMenu();
+    placePanel(dialog);
 
     fireEvent.pointerDown(screen.getByLabelText('Message'));
-    fireEvent.click(dialog);
+    fireEvent.click(dialog, backdrop);
 
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -503,11 +517,34 @@ describe('FeedbackDialog styling', () => {
     expect(offending).toEqual([]);
   });
 
-  it('gives every control a visible focus ring and a 44 px target', () => {
+  it('styles the dialog, buttons and message with the design-system component classes', () => {
     renderDialog();
-    const controls = screen
-      .getByRole('dialog')
-      .querySelectorAll<HTMLElement>('button, textarea, input');
+    const dialog = screen.getByRole('dialog');
+
+    expect(dialog.className).toMatch(/\bmodal-panel\b/);
+    for (const button of Array.from(dialog.querySelectorAll('button'))) {
+      const name = button.getAttribute('aria-label') ?? button.textContent;
+      // The variant carries the focus ring and, on touch screens, the 44 px hit area.
+      expect(button.className, name!).toMatch(/\bbtn-(primary|secondary|outline|ghost|danger)\b/);
+    }
+    expect(screen.getByLabelText('Message').className).toMatch(/\bfield-input\b/);
+  });
+
+  it('gives an icon-only button a 44 px square, as the modal close button needs', async () => {
+    const { user } = renderDialog();
+    await user.upload(
+      screen.getByLabelText('Attachments'),
+      new File(['png'], 'one.png', { type: 'image/png' }),
+    );
+
+    for (const name of ['Close', 'Remove one.png']) {
+      expect(screen.getByRole('button', { name }).className, name).toMatch(/\bsize-11\b/);
+    }
+  });
+
+  it('gives each control no class covers a visible focus ring and a 44 px target', () => {
+    renderDialog();
+    const controls = screen.getByRole('dialog').querySelectorAll<HTMLElement>('input');
 
     // Array.from: tsconfig's lib has DOM but not DOM.Iterable.
     for (const control of Array.from(controls)) {
@@ -522,9 +559,13 @@ describe('FeedbackDialog styling', () => {
   });
 
   it('respects reduced motion wherever it animates', () => {
-    const animated = classes.filter((name) => /^(transition|animate-|starting:)/.test(name));
+    // The component classes stop their own animations; the file picker's button is the one
+    // element the dialog animates itself.
+    const animated = source
+      .split('\n')
+      .filter((l) => /className="[^"]*\b(transition|animate-)/.test(l));
     expect(animated.length).toBeGreaterThan(0);
-    for (const line of source.split('\n').filter((l) => /className="[^"]*\btransition/.test(l))) {
+    for (const line of animated) {
       expect(line).toMatch(/motion-reduce:(file:)?transition-none/);
     }
   });

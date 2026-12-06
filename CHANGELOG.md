@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.18.0 — 2026-12-06
+
+- `feedback/react`: **Breaking** `FeedbackDialog` is styled with the design system's §9.2 component classes (design-system ADR 0002) instead of its own utility strings: `modal-panel modal-sm`, `modal-header` and `modal-footer` for the dialog, `btn-primary` for Send and Done, `btn-ghost` for the close and remove buttons, `field-label`, `field-input` and `field-error` for the fields. It now needs `@scene-ready/design-system` v0.16.0 or later; on an older pin those classes generate nothing and the dialog renders unstyled. Send and Done are now §9.2's 40px md buttons, which grow a 44px hit area on touch screens; the icon-only close and remove buttons stay 44px squares. The panel's padding is on the `<dialog>` itself, so a click counts as on the backdrop only outside the dialog's box. The file picker's button, radios, checkboxes and the warning and failure notes keep their own utilities: no class covers them. No API change.
+
 ## 0.17.0 — 2026-12-04
 
 - `feedback`: New entry point, for an app's backend to send a user's feedback to the feedback Worker's `Intake` entrypoint over its `FEEDBACK` service binding (commons#50). `submitFeedback({ binding, accessToken, request, versionMetadata, snapshot, payload })` adds `context.userAgent` from the request and `context.workerVersionId` from the app's `version_metadata` binding, puts the app's own `snapshot` of the user's active org on the submission (never one from the browser), and returns the binding's `FeedbackResult` unchanged. With no binding, as in dev builds, it resolves to `unavailable` without throwing. `encodeFeedbackForm` (browser) and `decodeFeedbackForm` (the app's route) carry the browser's `FeedbackPayload` and any files as `multipart/form-data`; decoding checks only the form's structure, the Worker validates the fields. The submission and result types (`FeedbackSubmission`, `FeedbackSnapshot`, `FeedbackResult`, `FeedbackBinding`) mirror `Intake`'s and now live here, with `FEEDBACK_MESSAGE_MAX_LENGTH`. No new dependency.
