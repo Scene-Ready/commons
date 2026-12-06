@@ -129,7 +129,7 @@ const SEND_FAILED = "Couldn't send your feedback. Check your connection and try 
 /**
  * The in-app "Send feedback" form, as a modal `<dialog>`. Styled with the
  * design system's §9.2 component classes (`modal-panel`, `btn-primary`,
- * `field-input` …, design-system v0.16.0 or later) and its Tailwind utilities:
+ * `field-input` …, design-system v0.17.0 or later) and its Tailwind utilities:
  * the app adds this module to Tailwind's sources (see the README), or the
  * dialog renders unstyled.
  */
@@ -256,7 +256,7 @@ export function FeedbackDialog({
         if (onBackdrop(event) && pressedBackdrop.current) close();
         pressedBackdrop.current = false;
       }}
-      className="modal-panel modal-sm m-auto font-sans"
+      className="modal-panel modal-sm font-sans"
     >
       <div className="modal-header">
         <h2 id={`${ids}-title`}>Send feedback</h2>
@@ -371,7 +371,7 @@ export function FeedbackDialog({
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                className="min-h-11 w-full text-sm text-primary file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-md file:border file:border-brand file:bg-transparent file:px-4 file:text-sm file:font-semibold file:text-brand hover:file:bg-secondary-fill hover:file:text-inverse file:transition-colors file:duration-(--duration-fast) motion-reduce:file:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring focus-visible:ring-4 focus-visible:ring-(--focus-ring-shadow)"
+                className="field-file w-full"
               />
               {draft.files.length > 0 && (
                 <ul className="mt-1 flex flex-col gap-1">
