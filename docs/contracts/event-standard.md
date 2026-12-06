@@ -103,7 +103,7 @@ Subscribers:
 - Don't rely on order. Later attempts reorder deliveries, and an event can arrive hours after a newer one on the same subject. Never apply `data` as a change to your copy; dedupe, then refetch the record from its owner.
 - Recover with Catch-up after a delivery fails, after an outage, or after your subscription is re-enabled: catch up from `cursorAt(<a time you know you were healthy>)` and dedupe on `id`. Event ids aren't contiguous, so the last id you received can sit past a gap.
 
-A subscription receives events only for organizations its app has an org relationship with, and only for types its scopes allow.
+A subscription receives events only for organizations its app has org access to, and only for types its scopes allow. When org access ends, the event that ended it is still delivered and served by catch-up, and nothing published after it is.
 
 ## Catch-up
 
