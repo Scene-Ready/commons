@@ -37,8 +37,12 @@ The auth organization that a Record, an API call and an Event belong to.
 _Avoid_: org (in prose), tenant, account
 
 **Org relationship**:
-A link between an App and an Organization, formed when one of the Organization's members first signs in through that App. An App may call APIs for, and receive Events about, only those Organizations.
-_Avoid_: relationship (unqualified), access, connection
+Auth's record that one of an Organization's members signed in through an App. It is a fact about usage. On its own it lets the App do nothing for that Organization: see Org access.
+_Avoid_: relationship (unqualified), connection
+
+**Org access**:
+An App's standing to call APIs for, and receive Events about, one Organization. Auth decides it: the App needs an Org relationship with the Organization and either an entitlement to the App's product, or to be an all-organizations app. When Org access **Ends**, the App still receives the Event that ended it, and none published after.
+_Avoid_: access (unqualified), tenant, permission, membership
 
 **Acting user**:
 The person an action is credited to. It is absent when an App acts by itself.

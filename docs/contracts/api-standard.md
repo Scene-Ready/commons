@@ -15,7 +15,7 @@ How one Scene Ready app calls another. Each app owns its API and its resources, 
 ## Tenancy
 
 - Every route is scoped to an auth organization in its path: `/api/m2m/v1/orgs/{orgId}/…`.
-- The receiving app refuses an organization the calling app has no org relationship with, and never takes an organization id from a request body.
+- The receiving app refuses an organization the calling app has no org access to, and never takes an organization id from a request body. An org relationship alone is not enough: the calling app also needs an entitlement to its product, or to be an all-organizations app, as auth decides.
 
 ## Acting user
 
