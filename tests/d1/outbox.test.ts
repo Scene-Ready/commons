@@ -11,11 +11,25 @@ import {
   sendPending,
   STUCK_AFTER_ATTEMPTS,
   sweepOutbox,
+  type D1StatementLike,
 } from '../../src/outbox';
 
 const NOW = Date.parse('2026-11-21T12:00:00Z');
 const MINUTE = 60_000;
 const APP = 'platform';
+
+/** `statement` with `overrides`. A spread of a D1 statement would drop its prototype methods. */
+function delegate(
+  statement: D1StatementLike,
+  overrides: Partial<D1StatementLike>,
+): D1StatementLike {
+  return {
+    bind: (...values) => statement.bind(...values),
+    run: () => statement.run(),
+    all: <T>() => statement.all<T>(),
+    ...overrides,
+  };
+}
 
 function draft(overrides: Partial<EventDraft> = {}): EventDraft {
   return {
@@ -267,12 +281,14 @@ describe('an event the Hub does not acknowledge', () => {
     const db = {
       prepare: (q: string) => {
         const statement = env.DB.prepare(q);
-        return {
-          bind: (...values: unknown[]) =>
+        return delegate(statement, {
+          bind: (...values) =>
             values.includes(unlucky.id) && q.startsWith('DELETE')
-              ? { ...statement.bind(...values), run: () => Promise.reject(new Error('D1_ERROR')) }
+              ? delegate(statement.bind(...values), {
+                  run: () => Promise.reject(new Error('D1_ERROR')),
+                })
               : statement.bind(...values),
-        };
+        });
       },
     };
 
