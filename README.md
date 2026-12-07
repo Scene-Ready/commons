@@ -19,7 +19,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics/worker`  | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                       | Workers, browsers |
 | `@scene-ready/commons/feedback`          | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                         | anywhere          |
 | `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                   | browser, SSR      |
-| `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`, types only: `GeoBinding` (`geocode`, `reverse`), `GeocodeRequest`, `ReverseGeocodeRequest`, `GeocodeResult`, `AddressComponents`, `Result`, `ErrorCode`                                                                                                                                                                                                                                                                                             | anywhere          |
+| `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                                                         | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -250,6 +250,22 @@ if (found.ok) save(found.value.latitude, found.value.longitude, found.value.accu
 
 const near = await env.GEO.reverse({ latitude: 42.0597, longitude: -93.8802 });
 ```
+
+For an import or a backfill, `geocodeMany` and `reverseMany` take up to `GEO_BATCH_MAX` (100) lookups keyed by your own ids, and answer under the same keys. Split a bigger job into batches yourself; geo answers an over-cap batch `invalid` without looking anything up:
+
+```ts
+import { GEO_BATCH_MAX, type GeocodeRequest } from '@scene-ready/commons/geo';
+
+const batch: Record<string, GeocodeRequest> = Object.fromEntries(
+  rows.slice(0, GEO_BATCH_MAX).map((row) => [row.id, { address: row.address }]),
+);
+const answer = await env.GEO.geocodeMany({ items: batch });
+if (answer.ok)
+  for (const [id, found] of Object.entries(answer.value))
+    if (found.ok) save(id, found.value.latitude, found.value.longitude);
+```
+
+The whole call fails only when the batch is malformed or too big (`invalid`) or geo's provider is down (`unavailable`); otherwise each id has its own result, with the same codes as `geocode`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
 

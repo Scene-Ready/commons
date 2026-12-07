@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.20.0 — 2026-12-07
+
+- `geo`: **Breaking** `GeoBinding` gains `geocodeMany({ items })` and `reverseMany({ items })`, batch lookups keyed by the caller's own ids (geo#3). Each resolves to `Result<Record<id, Result<GeocodeResult>>>`: the whole call fails `invalid` when `items` is malformed or holds more than `GEO_BATCH_MAX` (100) lookups, or `unavailable` when geo's provider is down; otherwise every id gets its own `Result` with the same codes as a single lookup. New: `GeocodeManyRequest`, `ReverseManyRequest` and the `GEO_BATCH_MAX` constant, the entry point's first runtime export. Code that implements `GeoBinding` itself, such as a test fake, now adds both methods; an app that only types `env.GEO` with it changes nothing. Geo must be deployed with geo#3 before an app calls them.
+
 ## 0.19.0 — 2026-12-07
 
 - `geo`: New entry point, types only, for apps that geocode over geo's `Geo` entrypoint (commons#31). `GeoBinding` types an app's `GEO` service binding (`geocode(req)`, `reverse(req)`, each `Promise<Result<GeocodeResult>>`), with the request, result and error types copied from `Scene-Ready/geo` `src/types.ts`: `GeocodeRequest`, `ReverseGeocodeRequest`, `GeocodeResult`, `AddressComponents`, `Result<T>` and `ErrorCode` (`no_app`, `invalid`, `not_found`, `unavailable`). The README shows binding it with `props: { app }`. No runtime code, no new dependency.

@@ -2,7 +2,7 @@
  * The geo Worker as an App sees it over its `GEO` service binding: geocoding
  * through geo's `Geo` entrypoint, so the Geocodio key lives in one place.
  * Copied from `Scene-Ready/geo` `src/types.ts`; the contract is geo's
- * `docs/api.md`. Types only: nothing here runs.
+ * `docs/api.md`. Types, plus the batch cap: nothing here calls geo.
  * How to bind it, with the App's key in `props`, is in the README.
  */
 
@@ -27,6 +27,25 @@ export interface GeocodeRequest {
 export interface ReverseGeocodeRequest {
   latitude: number;
   longitude: number;
+}
+
+/**
+ * The most lookups one `geocodeMany` or `reverseMany` call takes. Geo answers
+ * a bigger batch `invalid` without looking any of it up; split it yourself.
+ */
+export const GEO_BATCH_MAX = 100;
+
+/**
+ * Many addresses → coordinates, keyed by your own ids (a record's id, a CSV
+ * row number). The answer comes back under the same keys.
+ */
+export interface GeocodeManyRequest {
+  items: Record<string, GeocodeRequest>;
+}
+
+/** Many coordinates → addresses, keyed by your own ids. */
+export interface ReverseManyRequest {
+  items: Record<string, ReverseGeocodeRequest>;
 }
 
 /** Parsed address parts, named after CLDXF-US fields where possible. Any may be missing. */
@@ -65,4 +84,13 @@ export interface GeoBinding {
   geocode(request: GeocodeRequest): Promise<Result<GeocodeResult>>;
   /** Coordinates → address. */
   reverse(request: ReverseGeocodeRequest): Promise<Result<GeocodeResult>>;
+  /**
+   * Up to `GEO_BATCH_MAX` addresses at once. The whole call fails `invalid`
+   * when `items` is malformed or too big, `unavailable` when the provider is
+   * down; otherwise each id gets its own `Result`, with the same codes as
+   * `geocode`.
+   */
+  geocodeMany(request: GeocodeManyRequest): Promise<Result<Record<string, Result<GeocodeResult>>>>;
+  /** Up to `GEO_BATCH_MAX` coordinates at once, as `geocodeMany`. */
+  reverseMany(request: ReverseManyRequest): Promise<Result<Record<string, Result<GeocodeResult>>>>;
 }
