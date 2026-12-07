@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, product analytics, and sending feedback. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, product analytics, sending feedback, and geocoding over geo. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Runs in           |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -19,6 +19,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics/worker`  | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                       | Workers, browsers |
 | `@scene-ready/commons/feedback`          | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                         | anywhere          |
 | `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                   | browser, SSR      |
+| `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`, types only: `GeoBinding` (`geocode`, `reverse`), `GeocodeRequest`, `ReverseGeocodeRequest`, `GeocodeResult`, `AddressComponents`, `Result`, `ErrorCode`                                                                                                                                                                                                                                                                                             | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -224,6 +225,33 @@ import { FeedbackDialog } from '@scene-ready/commons/feedback/react';
 ```
 
 The dialog shows `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; `submitFeedback` doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
+
+### Geocode
+
+Geocoding goes through geo's `Geo` entrypoint, which holds the Geocodio key. Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
+
+```jsonc
+"services": [
+  { "binding": "GEO", "service": "geo-prod", "entrypoint": "Geo", "props": { "app": "platform" } }
+]
+```
+
+Bind `geo-dev` in dev and `geo-prod` in prod. Type the binding with `GeoBinding`:
+
+```ts
+import type { GeoBinding } from '@scene-ready/commons/geo';
+
+interface Env {
+  GEO: GeoBinding;
+}
+
+const found = await env.GEO.geocode({ address: '100 Example St, Boone, IA 50036' });
+if (found.ok) save(found.value.latitude, found.value.longitude, found.value.accuracyType);
+
+const near = await env.GEO.reverse({ latitude: 42.0597, longitude: -93.8802 });
+```
+
+Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
 
 ## What belongs here
 
