@@ -48,6 +48,12 @@ export interface ReverseManyRequest {
   items: Record<string, ReverseGeocodeRequest>;
 }
 
+/**
+ * A batch's answer: each of the caller's ids with its own result, using the
+ * same codes as a single lookup.
+ */
+export type GeocodeBatch = Record<string, Result<GeocodeResult>>;
+
 /** Parsed address parts, named after CLDXF-US fields where possible. Any may be missing. */
 export type AddressComponents = Partial<{
   houseNumber: string;
@@ -90,7 +96,7 @@ export interface GeoBinding {
    * down; otherwise each id gets its own `Result`, with the same codes as
    * `geocode`.
    */
-  geocodeMany(request: GeocodeManyRequest): Promise<Result<Record<string, Result<GeocodeResult>>>>;
+  geocodeMany(request: GeocodeManyRequest): Promise<Result<GeocodeBatch>>;
   /** Up to `GEO_BATCH_MAX` coordinates at once, as `geocodeMany`. */
-  reverseMany(request: ReverseManyRequest): Promise<Result<Record<string, Result<GeocodeResult>>>>;
+  reverseMany(request: ReverseManyRequest): Promise<Result<GeocodeBatch>>;
 }

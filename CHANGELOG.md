@@ -4,7 +4,7 @@ Grouped by entry point. Versions follow semver across the whole package.
 
 ## 0.20.0 — 2026-12-07
 
-- `geo`: **Breaking** `GeoBinding` gains `geocodeMany({ items })` and `reverseMany({ items })`, batch lookups keyed by the caller's own ids (geo#3). Each resolves to `Result<Record<id, Result<GeocodeResult>>>`: the whole call fails `invalid` when `items` is malformed or holds more than `GEO_BATCH_MAX` (100) lookups, or `unavailable` when geo's provider is down; otherwise every id gets its own `Result` with the same codes as a single lookup. New: `GeocodeManyRequest`, `ReverseManyRequest` and the `GEO_BATCH_MAX` constant, the entry point's first runtime export. Code that implements `GeoBinding` itself, such as a test fake, now adds both methods; an app that only types `env.GEO` with it changes nothing. Geo must be deployed with geo#3 before an app calls them.
+- `geo`: **Breaking** `GeoBinding` gains `geocodeMany({ items })` and `reverseMany({ items })`, batch lookups keyed by the caller's own ids (geo#3). Each resolves to `Result<GeocodeBatch>`, a new type for `Record<id, Result<GeocodeResult>>`: the whole call fails `invalid` when `items` is malformed or holds more than `GEO_BATCH_MAX` (100) lookups, or `unavailable` when geo's provider is down; otherwise every id gets its own `Result` with the same codes as a single lookup. New: `GeocodeBatch`, `GeocodeManyRequest`, `ReverseManyRequest` and the `GEO_BATCH_MAX` constant, the entry point's first runtime export. Code that implements `GeoBinding` itself, such as a test fake, now adds both methods; an app that only types `env.GEO` with it changes nothing. Geo must be deployed with geo#3 before an app calls them.
 
 ## 0.19.0 — 2026-12-07
 

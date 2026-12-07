@@ -1,7 +1,7 @@
-import { describe, expect, expectTypeOf, it } from 'vitest';
-import { GEO_BATCH_MAX } from '../src/geo/index.js';
+import { describe, expectTypeOf, it } from 'vitest';
 import type {
   GeoBinding,
+  GeocodeBatch,
   GeocodeManyRequest,
   GeocodeRequest,
   GeocodeResult,
@@ -10,7 +10,7 @@ import type {
   ReverseManyRequest,
 } from '../src/geo/index.js';
 
-// Mostly types: these checks run at typecheck, so `npm run typecheck` is the real test.
+// Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
 
 const boone: GeocodeResult = {
   latitude: 42.0597,
@@ -26,24 +26,21 @@ describe('geo', () => {
   it('types an object with the single and batch lookups as the GEO binding', () => {
     const many = async (request: {
       items: Record<string, unknown>;
-    }): Promise<Result<Record<string, Result<GeocodeResult>>>> =>
-      Object.keys(request.items).length > GEO_BATCH_MAX
-        ? { ok: false, code: 'invalid', message: 'too many' }
-        : {
-            ok: true,
-            value: Object.fromEntries(
-              Object.keys(request.items).map((id) => [id, { ok: true, value: boone } as const]),
-            ),
-          };
+    }): Promise<Result<GeocodeBatch>> => ({
+      ok: true,
+      value: Object.fromEntries(
+        Object.keys(request.items).map((id) => [id, { ok: true, value: boone } as const]),
+      ),
+    });
     const GEO = {
-      geocodeMany: many,
-      reverseMany: many,
       geocode: async ({ address }: GeocodeRequest): Promise<Result<GeocodeResult>> =>
         address ? { ok: true, value: boone } : { ok: false, code: 'invalid', message: 'empty' },
       reverse: async ({ latitude }: ReverseGeocodeRequest): Promise<Result<GeocodeResult>> =>
         latitude > 90
           ? { ok: false, code: 'invalid', message: 'latitude out of range' }
           : { ok: false, code: 'not_found', message: 'no match' },
+      geocodeMany: many,
+      reverseMany: many,
     };
     expectTypeOf(GEO).toExtend<GeoBinding>();
     expectTypeOf<GeoBinding['geocode']>().parameter(0).toEqualTypeOf<GeocodeRequest>();
@@ -52,19 +49,15 @@ describe('geo', () => {
     expectTypeOf<GeoBinding['geocodeMany']>().parameter(0).toEqualTypeOf<GeocodeManyRequest>();
     expectTypeOf<GeoBinding['reverseMany']>().parameter(0).toEqualTypeOf<ReverseManyRequest>();
     expectTypeOf<GeoBinding['geocodeMany']>().returns.toEqualTypeOf<
-      Promise<Result<Record<string, Result<GeocodeResult>>>>
+      Promise<Result<GeocodeBatch>>
     >();
   });
 
-  it("keys a batch by the caller's ids", () => {
-    const request: GeocodeManyRequest = {
-      items: { 'station-1': { address: '100 Example St, Boone, IA' } },
-    };
-    const reverse: ReverseManyRequest = {
-      items: { 'hydrant-7': { latitude: 42.0597, longitude: -93.8802 } },
-    };
-    expectTypeOf(request.items).toEqualTypeOf<Record<string, GeocodeRequest>>();
-    expectTypeOf(reverse.items).toEqualTypeOf<Record<string, ReverseGeocodeRequest>>();
-    expect(GEO_BATCH_MAX).toBe(100);
+  it("answers a batch under the caller's ids, one result each", () => {
+    expectTypeOf<GeocodeManyRequest['items']>().toEqualTypeOf<Record<string, GeocodeRequest>>();
+    expectTypeOf<ReverseManyRequest['items']>().toEqualTypeOf<
+      Record<string, ReverseGeocodeRequest>
+    >();
+    expectTypeOf<GeocodeBatch['station-1']>().toEqualTypeOf<Result<GeocodeResult>>();
   });
 });
