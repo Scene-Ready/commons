@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.19.0 — 2026-12-07
+
+- `geo`: New entry point, types only, for apps that geocode over geo's `Geo` entrypoint (commons#31). `GeoBinding` types an app's `GEO` service binding (`geocode(req)`, `reverse(req)`, each `Promise<Result<GeocodeResult>>`), with the request, result and error types copied from `Scene-Ready/geo` `src/types.ts`: `GeocodeRequest`, `ReverseGeocodeRequest`, `GeocodeResult`, `AddressComponents`, `Result<T>` and `ErrorCode` (`no_app`, `invalid`, `not_found`, `unavailable`). The README shows binding it with `props: { app }`. No runtime code, no new dependency.
+
 ## 0.18.0 — 2026-12-06
 
 - `feedback/react`: **Breaking** `FeedbackDialog` is styled with the design system's §9.2 component classes (design-system ADR 0002) instead of its own utility strings: `modal-panel modal-sm`, `modal-header` and `modal-footer` for the dialog, `btn-primary` for Send and Done, `btn-ghost` for the close and remove buttons, `field-label`, `field-input`, `field-file` and `field-error` for the fields. It now needs `@scene-ready/design-system` v0.17.0 or later; on an older pin those classes generate nothing and the dialog renders unstyled or off-centre. Send and Done are now §9.2's 40px md buttons, and the file input 40px, each growing to a 44px target on touch screens; the icon-only close and remove buttons stay 44px squares. The panel's padding is on the `<dialog>` itself, so a click counts as on the backdrop only outside the dialog's box. Radios, checkboxes and the warning and failure notes keep their own utilities: no class covers them. No API change.
