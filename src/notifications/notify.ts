@@ -3,6 +3,8 @@
  * an App declares in its Manifest. The contract is `docs/contracts/notifications.md`.
  */
 
+import { isNonEmptyString, isObject, isOneLine, isParagraphs, type Fields } from './fields.js';
+
 export const CHANNELS = ['email', 'push', 'sms'] as const;
 export type Channel = (typeof CHANNELS)[number];
 
@@ -89,20 +91,6 @@ export const NOTIFY_TITLE_MAX = 150;
 
 const URGENCIES = ['high', 'normal'] as const;
 const DIGESTS = ['never', 'allowed', 'default'] as const;
-
-type Fields = Record<string, unknown>;
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '';
-}
-
-function isOneLine(value: string): boolean {
-  return !/[\r\n]/.test(value);
-}
 
 function isChannelList(value: unknown): value is Channel[] {
   return Array.isArray(value) && value.every((c) => CHANNELS.includes(c as Channel));
@@ -262,10 +250,8 @@ export function validateNotifyInput<M extends Manifest>(
   if (!isNonEmptyString(title) || title.length > NOTIFY_TITLE_MAX || !isOneLine(title)) {
     issues.push(`title must be one line of 1 to ${NOTIFY_TITLE_MAX} characters`);
   }
-  const bodyOk =
-    isNonEmptyString(body) ||
-    (Array.isArray(body) && body.length > 0 && body.every(isNonEmptyString));
-  if (!bodyOk) issues.push('body must be a non-empty string or a non-empty array of them');
+  if (!isParagraphs(body))
+    issues.push('body must be a non-empty string or a non-empty array of them');
   if (typeof link !== 'string' || !isPath(link))
     issues.push('link must be a path starting with "/"');
   if (groupKey !== undefined && !isNonEmptyString(groupKey)) {

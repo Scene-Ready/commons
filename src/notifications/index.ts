@@ -7,6 +7,7 @@
  * `docs/contracts/notifications.md`.
  */
 
+import { isNonEmptyString, isObject, isOneLine, isParagraphs, type Fields } from './fields.js';
 import type { NotifyRpc } from './notify.js';
 
 /** A link button: `url` must be http or https. */
@@ -64,12 +65,6 @@ export type EmailValidation = { ok: true; input: EmailInput } | { ok: false; err
 /** One `@`, a non-empty local part, a dotted domain, no whitespace. Not RFC 5322. */
 const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type Fields = Record<string, unknown>;
-
-function isObject(value: unknown): value is Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** Collects errors while reading fields, and keeps only the fields it read. */
 class Reader {
   readonly errors: string[] = [];
@@ -77,7 +72,7 @@ class Reader {
   string(fields: Fields, name: string, path: string, optional = false): string | undefined {
     const value = fields[name];
     if (value === undefined && optional) return undefined;
-    if (typeof value !== 'string' || value.trim() === '') {
+    if (!isNonEmptyString(value)) {
       this.errors.push(`${path} must be a non-empty string`);
       return undefined;
     }
@@ -116,14 +111,8 @@ function readMessage(r: Reader, c: Fields): MessageContent {
     cta: r.link(c, 'cta', 'content.cta')!,
   };
   const { body } = c;
-  if (typeof body === 'string' && body.trim() !== '') {
-    content.body = body;
-  } else if (
-    Array.isArray(body) &&
-    body.length > 0 &&
-    body.every((p) => typeof p === 'string' && p.trim() !== '')
-  ) {
-    content.body = [...(body as string[])];
+  if (isParagraphs(body)) {
+    content.body = Array.isArray(body) ? [...body] : body;
   } else {
     r.errors.push('content.body must be a non-empty string or a non-empty array of them');
   }
@@ -178,7 +167,7 @@ export function validateEmailInput(input: unknown): EmailValidation {
   const to = r.string(input, 'to', 'to');
   if (to !== undefined && !ADDRESS.test(to)) r.errors.push('to must be an email address');
   const subject = r.string(input, 'subject', 'subject');
-  if (subject !== undefined && /[\r\n]/.test(subject)) {
+  if (subject !== undefined && !isOneLine(subject)) {
     r.errors.push('subject must be one line');
   }
 

@@ -23,7 +23,7 @@ export type DigestAt = { kind: 'time'; time: string } | { kind: 'rollover'; orgI
 export interface DigestSchedule {
   at: DigestAt;
   /** One email, or one push linking to the App's inbox. */
-  via: 'email' | 'push';
+  via: Extract<Channel, 'email' | 'push'>;
 }
 
 /** The first layer of Preferences. All but `channels` are stored, not yet acted on. */
@@ -47,13 +47,23 @@ export interface CategoryChoice {
 /** A Category override as stored: either field may be left to the defaults. */
 export type CategoryOverride = Partial<CategoryChoice>;
 
-/** One active Category on the settings screen. */
-export interface CategorySettings {
+/** An active Category as the settings screens name it. */
+export interface CategoryLabel {
   /** The full id, `<app>.<key>`. */
   id: string;
   /** From the newest Live manifest that holds the Category. */
   label: string;
   description?: string;
+}
+
+/** Active Categories of one App. Retired ones are left out. */
+export interface AppCategories<C extends CategoryLabel> {
+  app: string;
+  categories: C[];
+}
+
+/** One active Category on the settings screen. */
+export interface CategorySettings extends CategoryLabel {
   /** The Channels the user may choose: `allowed` ∩ `reachable`. Empty when none is reachable. */
   channels: Channel[];
   override: CategoryOverride | null;
@@ -67,8 +77,7 @@ export interface CategorySettings {
 /** The whole Notifications tab for one user. */
 export interface Settings {
   defaults: UserDefaults;
-  /** Active Categories, grouped by App. Retired ones are left out. */
-  apps: { app: string; categories: CategorySettings[] }[];
+  apps: AppCategories<CategorySettings>[];
   mutes: { apps: string[]; orgs: string[] };
   /** The Channels the user can be reached on. Email always. */
   reachable: Channel[];
@@ -81,10 +90,7 @@ export interface MuteTarget {
 }
 
 /** One active Category on an org's Requirements page. */
-export interface RequirementSetting {
-  id: string;
-  label: string;
-  description?: string;
+export interface RequirementSetting extends CategoryLabel {
   required: boolean;
 }
 
@@ -112,5 +118,5 @@ export interface Preferences {
     required: boolean,
   ): Promise<PreferencesResult>;
   /** Active Categories grouped by App, each marked required or not, for auth's org admin page. */
-  listRequirements(orgId: string): Promise<{ app: string; categories: RequirementSetting[] }[]>;
+  listRequirements(orgId: string): Promise<AppCategories<RequirementSetting>[]>;
 }
