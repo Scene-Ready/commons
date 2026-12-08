@@ -63,10 +63,11 @@ export const NOTIFY_REASONS = [
 ] as const;
 export type NotifyReason = (typeof NOTIFY_REASONS)[number];
 
+/** A refusal for broken rules: `issues` names every one. */
+export type Invalid = { ok: false; reason: 'invalid'; issues: string[] };
+
 export type NotifyResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: 'invalid'; issues: string[] }
-  | { ok: false; reason: Exclude<NotifyReason, 'invalid'> };
+  { ok: true; id: string } | Invalid | { ok: false; reason: Exclude<NotifyReason, 'invalid'> };
 
 /** What the client sends over `NOTIFY.notify`. Apps call `notify()`, never the RPC. */
 export type NotifyRequest = NotifyInput & { manifestHash: string };
@@ -75,17 +76,16 @@ export type NotifyRequest = NotifyInput & { manifestHash: string };
 export type NotifyRpcResult = NotifyResult | { ok: false; reason: 'manifest_required' };
 
 export type RegisterResult =
-  | { ok: true; hash: string; active: string[]; retired: string[] }
-  | { ok: false; reason: 'invalid'; issues: string[] };
+  { ok: true; hash: string; active: string[]; retired: string[] } | Invalid;
 
 export type ManifestValidation = { ok: true; manifest: Manifest } | { ok: false; issues: string[] };
 
 /** A bare Category key: lowercase dotted segments. */
-export const CATEGORY_KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+export const CATEGORY_KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
 /** The longest full Category id, `<app>.<key>`. */
 export const CATEGORY_ID_MAX = 64;
-export const DESCRIPTION_MAX = 200;
-export const TITLE_MAX = 150;
+export const CATEGORY_DESCRIPTION_MAX = 200;
+export const NOTIFY_TITLE_MAX = 150;
 
 const URGENCIES = ['high', 'normal'] as const;
 const DIGESTS = ['never', 'allowed', 'default'] as const;
@@ -114,10 +114,12 @@ function readCategory(path: string, c: Fields, issues: string[]): Category {
   if (
     description !== undefined &&
     (typeof description !== 'string' ||
-      description.length > DESCRIPTION_MAX ||
+      description.length > CATEGORY_DESCRIPTION_MAX ||
       !isOneLine(description))
   ) {
-    issues.push(`${path}.description must be one line of at most ${DESCRIPTION_MAX} characters`);
+    issues.push(
+      `${path}.description must be one line of at most ${CATEGORY_DESCRIPTION_MAX} characters`,
+    );
   }
   const allowedOk = isChannelList(c.allowed) && c.allowed.length > 0;
   if (!allowedOk) {
@@ -175,8 +177,8 @@ export function validateManifest(manifest: unknown, app?: string): ManifestValid
   } else {
     for (const [key, value] of Object.entries(manifest.categories)) {
       const path = `categories["${key}"]`;
-      if (!CATEGORY_KEY.test(key)) {
-        issues.push(`${path}: the key must match ${CATEGORY_KEY.source}`);
+      if (!CATEGORY_KEY_PATTERN.test(key)) {
+        issues.push(`${path}: the key must match ${CATEGORY_KEY_PATTERN.source}`);
       } else if (appOk && `${manifest.app as string}.${key}`.length > CATEGORY_ID_MAX) {
         issues.push(
           `${path}: the full id "${manifest.app as string}.${key}" must be at most ${CATEGORY_ID_MAX} characters`,
@@ -220,9 +222,7 @@ export async function manifestHash(manifest: Manifest): Promise<string> {
 }
 
 export type NotifyInputValidation<K extends string = string> =
-  | { ok: true; input: NotifyInput<K> }
-  | { ok: false; reason: 'invalid'; issues: string[] }
-  | { ok: false; reason: 'unknown_category' };
+  { ok: true; input: NotifyInput<K> } | Invalid | { ok: false; reason: 'unknown_category' };
 
 /** ISO 8601 date-time with an offset: seconds and fractions optional. */
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -259,8 +259,8 @@ export function validateNotifyInput<M extends Manifest>(
     if (!isNonEmptyString(input[name])) issues.push(`${name} must be a non-empty string`);
   }
   const { title, body, link, groupKey, expiresAt } = input;
-  if (!isNonEmptyString(title) || title.length > TITLE_MAX || !isOneLine(title)) {
-    issues.push(`title must be one line of 1 to ${TITLE_MAX} characters`);
+  if (!isNonEmptyString(title) || title.length > NOTIFY_TITLE_MAX || !isOneLine(title)) {
+    issues.push(`title must be one line of 1 to ${NOTIFY_TITLE_MAX} characters`);
   }
   const bodyOk =
     isNonEmptyString(body) ||
@@ -318,9 +318,7 @@ export function defineNotifications<const M extends Manifest>(manifest: M): M {
   return result.manifest as M;
 }
 
-type Prepared =
-  | { ok: true; manifest: Manifest; hash: string }
-  | { ok: false; reason: 'invalid'; issues: string[] };
+type Prepared = { ok: true; manifest: Manifest; hash: string } | Invalid;
 
 /** Each Manifest validated and hashed once per isolate. */
 const prepared = new WeakMap<Manifest, Promise<Prepared>>();
