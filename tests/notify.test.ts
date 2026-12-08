@@ -1,0 +1,441 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  defineNotifications,
+  notify,
+  register,
+  manifestHash,
+  validateManifest,
+  validateNotifyInput,
+  type Manifest,
+  type NotifyInput,
+  type NotifyRequest,
+  type NotifyRpcResult,
+  type RegisterResult,
+} from '../src/notifications';
+
+const manifest: Manifest = {
+  app: 'platform',
+  categories: {
+    'shift.reminder': {
+      label: 'Shift reminders',
+      description: 'A reminder the day before a shift you are on.',
+      allowed: ['email', 'push'],
+      default: ['email'],
+      userCanDisable: true,
+      urgency: 'normal',
+      digest: 'allowed',
+    },
+    incident_page: {
+      label: 'Incident pages',
+      allowed: ['email', 'push', 'sms'],
+      default: ['push', 'sms'],
+      userCanDisable: false,
+      urgency: 'high',
+      digest: 'never',
+    },
+  },
+};
+
+const shift = manifest.categories['shift.reminder']!;
+
+function issuesFor(input: unknown, app?: string): string[] {
+  const result = validateManifest(input, app);
+  return result.ok ? [] : result.issues;
+}
+
+function withShift(changes: Record<string, unknown>): unknown {
+  return { ...manifest, categories: { 'shift.reminder': { ...shift, ...changes } } };
+}
+
+describe('validateManifest', () => {
+  it('accepts a valid Manifest, and one for the expected App', () => {
+    expect(validateManifest(manifest)).toEqual({ ok: true, manifest });
+    expect(validateManifest(manifest, 'platform')).toEqual({ ok: true, manifest });
+  });
+
+  it('drops fields the contract does not define, so they never change the hash', () => {
+    const result = validateManifest({
+      ...manifest,
+      owner: 'ops',
+      categories: { ...manifest.categories, 'shift.reminder': { ...shift, color: 'red' } },
+    });
+    expect(result).toEqual({ ok: true, manifest });
+  });
+
+  it('accepts an opt-in-only Category: default may be empty', () => {
+    expect(issuesFor(withShift({ default: [] }))).toEqual([]);
+  });
+
+  it('rejects a Manifest for another App', () => {
+    expect(issuesFor(manifest, 'quarters')).toEqual([
+      'app must be "quarters", the App on the binding',
+    ]);
+  });
+
+  it('rejects a Category key that is not a bare dotted id', () => {
+    for (const key of ['Shift', 'shift-reminder', '1shift', 'shift.', '.shift', 'platform:shift']) {
+      expect(issuesFor({ app: 'platform', categories: { [key]: shift } })).toEqual([
+        `categories["${key}"]: the key must match ^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$`,
+      ]);
+    }
+  });
+
+  it('rejects a Category whose full id is over 64 characters', () => {
+    const key = 'a'.repeat(55); // "platform." + 55 = 64
+    expect(issuesFor({ app: 'platform', categories: { [key]: shift } })).toEqual([]);
+    expect(issuesFor({ app: 'platform', categories: { [`${key}b`]: shift } })).toEqual([
+      `categories["${key}b"]: the full id "platform.${key}b" must be at most 64 characters`,
+    ]);
+  });
+
+  it('rejects a missing label and a description over 200 characters or on two lines', () => {
+    expect(issuesFor(withShift({ label: '' }))).toEqual([
+      'categories["shift.reminder"].label must be a non-empty string',
+    ]);
+    expect(issuesFor(withShift({ description: 'x'.repeat(200) }))).toEqual([]);
+    expect(issuesFor(withShift({ description: 'x'.repeat(201) }))).toEqual([
+      'categories["shift.reminder"].description must be one line of at most 200 characters',
+    ]);
+    expect(issuesFor(withShift({ description: 'one\ntwo' }))).toEqual([
+      'categories["shift.reminder"].description must be one line of at most 200 characters',
+    ]);
+  });
+
+  it('rejects an empty allowed, or one with an unknown Channel', () => {
+    expect(issuesFor(withShift({ allowed: [], default: [] }))).toEqual([
+      'categories["shift.reminder"].allowed must be a non-empty array of email, push, sms',
+    ]);
+    expect(issuesFor(withShift({ allowed: ['email', 'fax'] }))).toEqual([
+      'categories["shift.reminder"].allowed must be a non-empty array of email, push, sms',
+    ]);
+  });
+
+  it('rejects a default that is not a subset of allowed', () => {
+    expect(issuesFor(withShift({ default: ['sms'] }))).toEqual([
+      'categories["shift.reminder"].default must hold only Channels in allowed',
+    ]);
+  });
+
+  it('rejects userCanDisable: false with an empty default', () => {
+    expect(issuesFor(withShift({ userCanDisable: false, default: [] }))).toEqual([
+      'categories["shift.reminder"]: userCanDisable: false needs a non-empty default',
+    ]);
+  });
+
+  it('rejects urgency: high unless digest is never', () => {
+    expect(issuesFor(withShift({ urgency: 'high', digest: 'allowed' }))).toEqual([
+      'categories["shift.reminder"]: urgency: "high" needs digest: "never"',
+    ]);
+  });
+
+  it('rejects unknown urgency and digest values', () => {
+    expect(issuesFor(withShift({ urgency: 'urgent', digest: 'weekly' }))).toEqual([
+      'categories["shift.reminder"].urgency must be "high" or "normal"',
+      'categories["shift.reminder"].digest must be "never", "allowed" or "default"',
+    ]);
+  });
+
+  it('rejects a Manifest that is not an object, or has no app or categories', () => {
+    expect(issuesFor(null)).toEqual(['manifest must be an object']);
+    expect(issuesFor({})).toEqual([
+      'app must be a non-empty string',
+      'categories must be an object',
+    ]);
+  });
+});
+
+describe('manifestHash', () => {
+  const small: Manifest = {
+    app: 'quarters',
+    categories: {
+      page: {
+        label: 'Pages',
+        allowed: ['push', 'email'],
+        default: ['push'],
+        userCanDisable: false,
+        urgency: 'high',
+        digest: 'never',
+      },
+    },
+  };
+
+  it('is SHA-256 in lowercase hex over JSON with sorted keys, no whitespace, arrays as written', async () => {
+    const canonical =
+      '{"app":"quarters","categories":{"page":{"allowed":["push","email"],"default":["push"],' +
+      '"digest":"never","label":"Pages","urgency":"high","userCanDisable":false}}}';
+    const expected = createHash('sha256').update(canonical).digest('hex');
+    expect(await manifestHash(small)).toBe(expected);
+  });
+
+  it('does not change with key order, and changes with array order or a label', async () => {
+    const reordered: Manifest = {
+      categories: {
+        page: {
+          digest: 'never',
+          urgency: 'high',
+          userCanDisable: false,
+          default: ['push'],
+          allowed: ['push', 'email'],
+          label: 'Pages',
+        },
+      },
+      app: 'quarters',
+    };
+    const hash = await manifestHash(small);
+    expect(await manifestHash(reordered)).toBe(hash);
+    const page = small.categories.page!;
+    const swapped = { ...small, categories: { page: { ...page, allowed: ['email', 'push'] } } };
+    expect(await manifestHash(swapped as Manifest)).not.toBe(hash);
+    const relabelled = { ...small, categories: { page: { ...page, label: 'Station pages' } } };
+    expect(await manifestHash(relabelled)).not.toBe(hash);
+  });
+});
+
+describe('validateNotifyInput', () => {
+  const input: NotifyInput = {
+    userId: 'usr_1',
+    orgId: 'org_boone',
+    category: 'shift.reminder',
+    title: 'You are on shift tomorrow at 07:00',
+    body: ['Station 1, Engine 11.', "Swap it in the schedule if you can't make it."],
+    link: '/orgs/boone-fd/schedule?day=2026-12-09',
+    groupKey: 'shift-2026-12-09',
+    expiresAt: '2026-12-09T07:00:00-06:00',
+  };
+
+  function issuesFor(changes: Record<string, unknown>): string[] {
+    const result = validateNotifyInput({ ...input, ...changes }, manifest);
+    return !result.ok && result.reason === 'invalid' ? result.issues : [];
+  }
+
+  it('accepts a valid input, with or without the optional fields', () => {
+    expect(validateNotifyInput(input, manifest)).toEqual({ ok: true, input });
+    const { userId, orgId, category, title, link } = input;
+    const one = { userId, orgId, category, title, link, body: 'One paragraph.' };
+    expect(validateNotifyInput(one, manifest)).toEqual({ ok: true, input: one });
+  });
+
+  it('drops fields the contract does not define, such as urgency or a display type', () => {
+    const result = validateNotifyInput({ ...input, urgency: 'high', type: 'warning' }, manifest);
+    expect(result).toEqual({ ok: true, input });
+  });
+
+  it('answers unknown_category for a key the Manifest does not hold', () => {
+    expect(validateNotifyInput({ ...input, category: 'shift.swap' }, manifest)).toEqual({
+      ok: false,
+      reason: 'unknown_category',
+    });
+  });
+
+  it('answers invalid before unknown_category', () => {
+    const result = validateNotifyInput({ ...input, category: 'shift.swap', title: '' }, manifest);
+    expect(result).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: ['title must be one line of 1 to 150 characters'],
+    });
+  });
+
+  it('rejects a missing userId, orgId or category', () => {
+    expect(issuesFor({ userId: '', orgId: undefined, category: 7 })).toEqual([
+      'userId must be a non-empty string',
+      'orgId must be a non-empty string',
+      'category must be a non-empty string',
+    ]);
+  });
+
+  it('rejects a title over 150 characters or on two lines', () => {
+    expect(issuesFor({ title: 'x'.repeat(150) })).toEqual([]);
+    for (const title of ['x'.repeat(151), 'Shift\nreminder']) {
+      expect(issuesFor({ title })).toEqual(['title must be one line of 1 to 150 characters']);
+    }
+  });
+
+  it('rejects an empty body', () => {
+    for (const body of ['', [], ['ok', ' ']]) {
+      expect(issuesFor({ body })).toEqual([
+        'body must be a non-empty string or a non-empty array of them',
+      ]);
+    }
+  });
+
+  it("rejects a link that is not a path on the App's origin", () => {
+    for (const link of [
+      'https://platform.sceneready.app/orgs/boone-fd',
+      'orgs/boone-fd',
+      '//evil.example/x',
+      '/\\evil.example/x',
+      'javascript:alert(1)',
+      '',
+    ]) {
+      expect(issuesFor({ link })).toEqual(['link must be a path starting with "/"']);
+    }
+  });
+
+  it('rejects an empty groupKey', () => {
+    expect(issuesFor({ groupKey: '' })).toEqual(['groupKey must be a non-empty string']);
+  });
+
+  it('rejects an expiresAt that is not ISO 8601 with a time and an offset', () => {
+    expect(issuesFor({ expiresAt: '2026-12-09T13:00Z' })).toEqual([]);
+    expect(issuesFor({ expiresAt: '2026-12-09T13:00:00.250+00:00' })).toEqual([]);
+    for (const expiresAt of [
+      '2026-12-09',
+      '2026-12-09T13:00:00',
+      'tomorrow',
+      '2026-13-40T00:00Z',
+    ]) {
+      expect(issuesFor({ expiresAt })).toEqual([
+        'expiresAt must be an ISO 8601 date-time with an offset, such as 2026-12-08T19:45:00Z',
+      ]);
+    }
+  });
+
+  it('rejects an input that is not an object', () => {
+    expect(validateNotifyInput('hi', manifest)).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: ['input must be an object'],
+    });
+  });
+});
+
+describe('the notify() client', () => {
+  const input: NotifyInput<'shift.reminder'> = {
+    userId: 'usr_1',
+    orgId: 'org_boone',
+    category: 'shift.reminder',
+    title: 'You are on shift tomorrow at 07:00',
+    body: 'Station 1, Engine 11.',
+    link: '/orgs/boone-fd/schedule',
+  };
+  const registered: RegisterResult = {
+    ok: true,
+    hash: 'h',
+    active: ['platform.shift.reminder', 'platform.incident_page'],
+    retired: [],
+  };
+
+  /** A NOTIFY binding that answers each notify() call in turn. */
+  function fakeNotify(answers: NotifyRpcResult[], registerAnswer = registered) {
+    return {
+      notify: vi.fn<(request: NotifyRequest) => Promise<NotifyRpcResult>>(async () =>
+        answers.shift()!,
+      ),
+      register: vi.fn<(manifest: Manifest) => Promise<RegisterResult>>(async () => registerAnswer),
+    };
+  }
+
+  it('sends the validated input with the Manifest hash, and returns the answer', async () => {
+    const binding = fakeNotify([{ ok: true, id: 'ntf_1' }]);
+    expect(await notify(binding, manifest, input)).toEqual({ ok: true, id: 'ntf_1' });
+    expect(binding.notify).toHaveBeenCalledWith({
+      manifestHash: await manifestHash(manifest),
+      ...input,
+    });
+    expect(binding.register).not.toHaveBeenCalled();
+  });
+
+  it('returns a refusal unchanged', async () => {
+    const binding = fakeNotify([{ ok: false, reason: 'muted' }]);
+    expect(await notify(binding, manifest, input)).toEqual({ ok: false, reason: 'muted' });
+  });
+
+  it('makes no call for an invalid input or an unknown category', async () => {
+    const binding = fakeNotify([]);
+    expect(await notify(binding, manifest, { ...input, link: 'https://evil.example' })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: ['link must be a path starting with "/"'],
+    });
+    const unknown = { ...input, category: 'shift.swap' } as unknown as typeof input;
+    expect(await notify(binding, manifest, unknown)).toEqual({
+      ok: false,
+      reason: 'unknown_category',
+    });
+    expect(binding.notify).not.toHaveBeenCalled();
+  });
+
+  it('on manifest_required, registers the Manifest and retries once', async () => {
+    const binding = fakeNotify([
+      { ok: false, reason: 'manifest_required' },
+      { ok: true, id: 'ntf_2' },
+    ]);
+    expect(await notify(binding, manifest, input)).toEqual({ ok: true, id: 'ntf_2' });
+    expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
+    expect(binding.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers invalid when notifications asks for the Manifest again after register()', async () => {
+    const binding = fakeNotify([
+      { ok: false, reason: 'manifest_required' },
+      { ok: false, reason: 'manifest_required' },
+    ]);
+    const result = await notify(binding, manifest, input);
+    expect(result).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(binding.notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers invalid, with register()'s issues, when notifications refuses the Manifest", async () => {
+    const refused: RegisterResult = { ok: false, reason: 'invalid', issues: ['app must be "x"'] };
+    const binding = fakeNotify([{ ok: false, reason: 'manifest_required' }], refused);
+    expect(await notify(binding, manifest, input)).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: ['app must be "x"'],
+    });
+    expect(binding.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows when the RPC throws', async () => {
+    const binding = fakeNotify([]);
+    binding.notify.mockRejectedValueOnce(new Error('service unavailable'));
+    await expect(notify(binding, manifest, input)).rejects.toThrow('service unavailable');
+  });
+
+  it('answers invalid without a call for a Manifest that fails validation', async () => {
+    const binding = fakeNotify([]);
+    const bad = { app: 'platform', categories: { 'shift.reminder': { ...shift, allowed: [] } } };
+    const result = await notify(binding, bad as unknown as Manifest, input);
+    expect(result).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(await register(binding, bad as unknown as Manifest)).toMatchObject({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(binding.notify).not.toHaveBeenCalled();
+    expect(binding.register).not.toHaveBeenCalled();
+  });
+
+  it('register() sends the Manifest and returns the answer', async () => {
+    const binding = fakeNotify([]);
+    expect(await register(binding, manifest)).toEqual(registered);
+    expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
+  });
+});
+
+describe('defineNotifications', () => {
+  it('returns the Manifest', () => {
+    expect(defineNotifications(manifest)).toEqual(manifest);
+  });
+
+  it("types category to the Manifest's keys", () => {
+    const quarters = defineNotifications({
+      app: 'quarters',
+      categories: { page: { ...shift, label: 'Pages' } },
+    });
+    const binding = { notify: vi.fn(), register: vi.fn() };
+    const call = { userId: 'u', orgId: 'o', title: 't', body: 'b', link: '/' };
+    // Type-level only: never awaited.
+    void (() => notify(binding, quarters, { ...call, category: 'page' }));
+    // @ts-expect-error 'pager' is not a Category of this Manifest
+    void (() => notify(binding, quarters, { ...call, category: 'pager' }));
+  });
+
+  it('throws at module load, naming every issue', () => {
+    const bad = { app: 'platform', categories: { Shift: { ...shift, default: ['sms'] } } };
+    expect(() => defineNotifications(bad as unknown as Manifest)).toThrow(
+      /Shift.*must match[\s\S]*default must hold only Channels in allowed/,
+    );
+  });
+});

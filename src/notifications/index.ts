@@ -1,9 +1,13 @@
 /**
  * The notifications contract as an App sees it over its `NOTIFY` service
- * binding. So far that is transactional email, `sendEmail()`. Apps send
- * content, never HTML; the notifications Worker renders it with the
- * design-system email wrappers, so the brand stays in one place.
+ * binding: transactional email, `sendEmail()`, and Notifications under the
+ * user's Preferences, `notify()` (in `./notify.ts`). Apps send content, never
+ * HTML; the notifications Worker renders it with the design-system email
+ * wrappers, so the brand stays in one place. The contract is
+ * `docs/contracts/notifications.md`.
  */
+
+import type { NotifyRpc } from './notify.js';
 
 /** A link button: `url` must be http or https. */
 export interface EmailLink {
@@ -46,8 +50,11 @@ export type EmailInput = {
 export type SendResult =
   { ok: true; id: string } | { ok: false; reason: 'suppressed' | 'invalid' | 'send_failed' };
 
-/** The notifications Worker as an App sees it over its `NOTIFY` service binding. */
-export interface Notify {
+/**
+ * The notifications Worker as an App sees it over its `NOTIFY` service binding.
+ * Call `notify` and `register` through this module's `notify()` and `register()`.
+ */
+export interface Notify extends NotifyRpc {
   /** Transactional email: verification, reset, invitations. No Preference stops it; Suppression does. */
   sendEmail(input: EmailInput): Promise<SendResult>;
 }
@@ -191,3 +198,5 @@ export function validateEmailInput(input: unknown): EmailValidation {
       : { to: to!, subject: subject!, layout: 'alert', content: readAlert(r, content) };
   return r.errors.length > 0 ? { ok: false, errors: r.errors } : { ok: true, input: email };
 }
+
+export * from './notify.js';

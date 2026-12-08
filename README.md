@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, product analytics, sending feedback, and geocoding over geo. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types, product analytics, sending feedback, and geocoding over geo. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Runs in           |
 | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -8,7 +8,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/events`            | The event envelope, `validateEvent`, `validateDraft`, `newEventId`, `cursorAt`, `TEST_ORG_ID`, the Hub's interface (`EventsHub`), signed delivery (`verifyDelivery`)                                                                                                                                                                                                                                                                                                                          | Workers, Node     |
 | `@scene-ready/commons/outbox`            | The publisher's transactional outbox on D1: `outboxStatements`, `sendPending`, `sweepOutbox`, `resendRejected`, `listRejected`, `listStuck`                                                                                                                                                                                                                                                                                                                                                   | Workers           |
 | `@scene-ready/commons/qr`                | Branded QR codes as data or a standalone SVG string (`brandedQrSvg`)                                                                                                                                                                                                                                                                                                                                                                                                                          | anywhere          |
-| `@scene-ready/commons/notifications`     | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`                                                                                                                                                                                                                                                                                                                                                            | anywhere          |
+| `@scene-ready/commons/notifications`     | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`; `notify()` under the user's Preferences, by the Categories in the App's Manifest (`defineNotifications`, `notify`, `register`, `validateManifest`, `validateNotifyInput`, `manifestHash`). Standard: [`docs/contracts/notifications.md`](docs/contracts/notifications.md)                                                                                 | anywhere          |
 | `@scene-ready/commons/qr/react`          | `<QrCode>` for React apps                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | browser, SSR      |
 | `@scene-ready/commons/oidc`              | The client apps use with auth: `createOidcClient` for sign-in (`startSignIn`, `finishSignIn`), `refresh`, `isExpiring`, `userInfo`, `setActiveOrganization`, sign-out (`endSessionUrl`, `revoke`), `verifyAccessToken` for the app's API, `clientCredentialsToken` for app-to-app calls (with `audience`, a JWT for another app's API; without, the opaque token auth's own app-to-app routes take); re-exports `oidc/claims` and `oidc/follow`. Server-side only: it holds the client secret | Workers, Node     |
 | `@scene-ready/commons/oidc/claims`       | The claims auth issues, typed (`Identity`, `Organization`, `Entitlements`, `TokenSet`), `parseIdentity` for an ID token payload or userinfo, including the analytics consent level, and `parseConsentLevel` to read back a level the app stored                                                                                                                                                                                                                                               | anywhere          |
@@ -20,6 +20,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback`          | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                         | anywhere          |
 | `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                   | browser, SSR      |
 | `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result (`GeocodeBatch` for a batch) and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                            | anywhere          |
+| `@scene-ready/commons/auth`              | auth's `Directory` entrypoint as a caller sees it: `Directory` (`contact`, `isMember`) and `Contact`. Types only                                                                                                                                                                                                                                                                                                                                                                              | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -225,6 +226,56 @@ import { FeedbackDialog } from '@scene-ready/commons/feedback/react';
 ```
 
 The dialog shows `result.message` when `ok` is false: the Worker writes it for the user. The Worker validates every field, `message` up to `FEEDBACK_MESSAGE_MAX_LENGTH` characters included; `submitFeedback` doesn't. In a TanStack Start server function the steps are the same, with the binding from `cloudflare:workers`' `env`.
+
+### Send a Notification
+
+Bind the notifications Worker as `NOTIFY`, with your app's name and origin in `props`, in each environment. A Notification's `link` is resolved against `props.origin`; without it every `notify()` answers `invalid`:
+
+```jsonc
+"services": [
+  {
+    "binding": "NOTIFY",
+    "service": "notifications-prod",
+    "props": { "app": "platform", "origin": "https://platform.sceneready.app" }
+  }
+]
+```
+
+Declare every kind of Notification your app sends in one Manifest. `defineNotifications` throws at module load if it breaks a rule:
+
+```ts
+import { defineNotifications, notify, type Notify } from '@scene-ready/commons/notifications';
+
+export const notifications = defineNotifications({
+  app: 'platform',
+  categories: {
+    'shift.reminder': {
+      label: 'Shift reminders',
+      allowed: ['email', 'push'],
+      default: ['email'],
+      userCanDisable: true,
+      urgency: 'normal',
+      digest: 'allowed',
+    },
+  },
+});
+
+interface Env {
+  NOTIFY: Notify;
+}
+
+const sent = await notify(env.NOTIFY, notifications, {
+  userId,
+  orgId,
+  category: 'shift.reminder', // typed to the Manifest's keys
+  title: 'You are on shift tomorrow at 07:00',
+  body: 'Station 1, Engine 11.',
+  link: '/orgs/boone-fd/schedule',
+});
+if (!sent.ok && sent.reason === 'unavailable') retryLater();
+```
+
+`notify()` validates the input first and makes no call when it is `invalid`. It registers the Manifest the first time notifications asks for it, so you don't need to; call `register(env.NOTIFY, notifications)` only when your Categories must show in settings before your first Notification. Every refusal reason, and what it means, is in [`docs/contracts/notifications.md`](docs/contracts/notifications.md).
 
 ### Geocode
 
