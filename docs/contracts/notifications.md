@@ -198,14 +198,14 @@ One method per layer:
 
 | Method                                                     | Writes                                                                                            |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `setDefaults(userId, patch)`                               | Any of the user defaults.                                                                         |
+| `setDefaults(userId, patch)`                               | Any of the user defaults. Shallow: each field given replaces the stored one whole.                |
 | `setCategory(userId, category, override \| null)`          | A Category override, `{ channels?, deliveryMode? }`. `null` clears it. `category` is the full id. |
 | `setMute(userId, { kind: 'app' \| 'org', target }, muted)` | An App or org Mute.                                                                               |
 | `setRequirement(actorUserId, orgId, category, required)`   | An org's Requirement. `actorUserId` is stored as `set_by`.                                        |
 
 `listRequirements(orgId)` returns the active Categories grouped by App, each `{ id, label, description?, required }`, for auth's org admin page.
 
-Every write answers `{ ok: true }` or `{ ok: false, reason: 'invalid' | 'unknown_category', issues? }`, and is idempotent. Writes are checked against the current registry:
+Every write answers `{ ok: true }`, `{ ok: false, reason: 'invalid', issues }` or `{ ok: false, reason: 'unknown_category' }`, and is idempotent. Writes are checked against the current registry:
 
 - an unknown or Retired category is `unknown_category`;
 - Channels outside `allowed`, and `off` on a `locked` Category, are `invalid`;

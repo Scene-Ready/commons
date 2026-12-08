@@ -6,7 +6,7 @@
  * Preferences section of `docs/contracts/notifications.md`.
  */
 
-import type { Channel } from './notify.js';
+import type { Channel, Invalid } from './notify.js';
 
 /** How one Category reaches the user: now, in their Digest, or not at all. */
 export type DeliveryMode = 'immediate' | 'digest' | 'off';
@@ -38,17 +38,14 @@ export interface UserDefaults {
   highBreaksQuiet: boolean;
 }
 
-/** A Category override as stored: either field may be left to the defaults. */
-export interface CategoryOverride {
-  channels?: Channel[];
-  deliveryMode?: DeliveryMode;
-}
-
 /** What actually applies to a Category, after clamping. */
 export interface CategoryChoice {
   channels: Channel[];
   deliveryMode: DeliveryMode;
 }
+
+/** A Category override as stored: either field may be left to the defaults. */
+export type CategoryOverride = Partial<CategoryChoice>;
 
 /** One active Category on the settings screen. */
 export interface CategorySettings {
@@ -92,13 +89,13 @@ export interface RequirementSetting {
 }
 
 /** Every write answers this. Writes are idempotent. */
-export type PreferencesResult =
-  { ok: true } | { ok: false; reason: 'invalid' | 'unknown_category'; issues?: string[] };
+export type PreferencesResult = { ok: true } | Invalid | { ok: false; reason: 'unknown_category' };
 
 /** The notifications Worker's `Preferences` entrypoint, as auth sees it over `NOTIFY_PREFERENCES`. */
 export interface Preferences {
   /** The whole tab in one call. `orgIds` are the user's own org memberships, from auth. */
   getSettings(userId: string, orgIds: string[]): Promise<Settings>;
+  /** Shallow: each field given replaces the stored one whole, `digest` and `quietHours` included. */
   setDefaults(userId: string, patch: Partial<UserDefaults>): Promise<PreferencesResult>;
   /** `category` is the full `<app>.<key>`; `null` clears the override. */
   setCategory(
