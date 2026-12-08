@@ -1,0 +1,215 @@
+# Notifications standard
+
+How an App sends a Notification through the notifications Worker with `notify()`. The code is `@scene-ready/commons/notifications`; the decisions behind it are notifications#14, #17 and #20. Transactional email, `sendEmail()`, is the same binding but outside this standard: no Preference stops it.
+
+## The binding
+
+An App binds the notifications Worker as `NOTIFY`, with its own name and origin in `props`, set per environment in `wrangler.jsonc`:
+
+```jsonc
+"services": [
+  {
+    "binding": "NOTIFY",
+    "service": "notifications-prod",
+    "props": { "app": "platform", "origin": "https://platform.sceneready.app" }
+  }
+]
+```
+
+- `props.app` is the calling App (ADR 0002). An App never names itself in a call.
+- `props.origin` is where a Notification's `link` points. A binding without it gets `invalid` from every `notify()`; `sendEmail()` still works.
+
+## The Manifest
+
+An App declares every kind of Notification it sends, once, at module load:
+
+```ts
+export const notifications = defineNotifications({
+  app: 'platform',
+  categories: {
+    'shift.reminder': {
+      label: 'Shift reminders',
+      description: 'A reminder the day before a shift you are on.',
+      allowed: ['email', 'push'],
+      default: ['email'],
+      userCanDisable: true,
+      urgency: 'normal',
+      digest: 'allowed',
+    },
+  },
+});
+```
+
+Each Category has:
+
+| Field            | Meaning                                                                     |
+| ---------------- | --------------------------------------------------------------------------- |
+| `label`          | The name the user sees in settings.                                         |
+| `description`    | Optional. One line, at most 200 characters, shown under the label.          |
+| `allowed`        | The Channels a user may turn on: `email`, `push`, `sms`. Non-empty.         |
+| `default`        | The Channels on until the user changes them. `[]` means opt-in only.        |
+| `userCanDisable` | Whether the user may turn the Category off.                                 |
+| `urgency`        | `high` or `normal`. Comes from the Category, never from the call.           |
+| `digest`         | `never`, `allowed` or `default`: whether it may be held for a Digest email. |
+
+### Validation
+
+`validateManifest(manifest, app?)` checks these rules. `defineNotifications` throws on any of them at module load; the Worker answers `register()` with `invalid` and the `issues`.
+
+- `manifest.app` equals the binding's `props.app`.
+- A Category key is a bare id matching `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$`. The registry and Preferences store the full id `<app>.<key>`, at most 64 characters.
+- `allowed` is non-empty and holds only known Channels.
+- `default ⊆ allowed`.
+- `userCanDisable: false` needs a non-empty `default`.
+- `urgency: 'high'` needs `digest: 'never'`.
+
+`validateManifest` returns the Manifest with only these fields, so an extra field never reaches the hash.
+
+### The hash
+
+`manifestHash(manifest)`: SHA-256 (`crypto.subtle`) over the Manifest's canonical JSON, as lowercase hex. Canonical JSON sorts object keys, has no whitespace, keeps arrays in written order and leaves out `undefined` fields. Labels and descriptions are included, so changing one registers again.
+
+The client hashes each Manifest once per isolate. The Worker recomputes the hash on `register()`, over the Manifest as `validateManifest` returns it, and stores its own value, never the client's.
+
+### The handshake
+
+The client sends the hash with every call: `NOTIFY.notify({ manifestHash, ...input })`.
+
+1. For a hash it doesn't know, the Worker answers `{ ok: false, reason: 'manifest_required' }`.
+2. The client calls `NOTIFY.register(manifest)`, which returns `{ ok: true, hash, active, retired }` or `{ ok: false, reason: 'invalid', issues }`. A refusal ends the call as `invalid` with those `issues`.
+3. The client retries the `notify()` once. A second `manifest_required` is `invalid`.
+
+Apps never see `manifest_required`: it's on the RPC type (`NotifyRpcResult`) only. An App whose Categories must show in settings before its first call calls `register(env.NOTIFY, manifest)` itself.
+
+Which Categories are active, given more than one live Manifest, is the notifications Worker's (its ADR 0004).
+
+## The input
+
+```ts
+await notify(env.NOTIFY, notifications, {
+  userId,
+  orgId,
+  category: 'shift.reminder',
+  title: 'You are on shift tomorrow at 07:00',
+  body: ['Station 1, Engine 11.', "Swap it in the schedule if you can't make it."],
+  link: '/orgs/boone-fd/schedule',
+  groupKey: 'shift-2026-12-09',
+  expiresAt: '2026-12-09T07:00:00-06:00',
+});
+```
+
+| Field       | Rule                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `userId`    | auth user id. Non-empty.                                                               |
+| `orgId`     | auth organization id. Non-empty.                                                       |
+| `category`  | The bare key, typed to the Manifest's keys.                                            |
+| `title`     | One line, at most 150 characters.                                                      |
+| `body`      | A non-empty string, or a non-empty array of non-empty paragraphs.                      |
+| `link`      | A path starting with `/` that stays on the App's origin. An absolute URL is `invalid`. |
+| `groupKey`  | Optional. Non-empty.                                                                   |
+| `expiresAt` | Optional. ISO 8601 date-time with an offset, such as `2026-12-08T19:45:00Z`.           |
+
+There's no `data` field and no display type: an App keeps those in its own inbox row. `urgency` and `digest` come from the Category.
+
+`validateNotifyInput(input, manifest)` runs in the client before the call and in the Worker on receipt, as `validateEmailInput` does for `sendEmail()`. It answers `invalid` with every issue found, then `unknown_category` for a key the Manifest doesn't hold. The client makes no call for either. It returns the input with only these fields.
+
+## The result
+
+`{ ok: true, id }`, or `{ ok: false, reason }` with no `id`. `invalid` carries `issues: string[]`. A thrown RPC error is rethrown, never turned into a reason.
+
+The reasons, in the order Policy checks them:
+
+| Reason             | Meaning                                                                                                  |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| `invalid`          | The input or the Manifest broke a rule above, or the binding has no `props.origin`. `issues` says which. |
+| `unknown_category` | The Manifest holds no such Category.                                                                     |
+| `muted`            | The user muted the App or the org this Notification comes from.                                          |
+| `disabled`         | The user set this Category's Delivery mode to off.                                                       |
+| `no_channel`       | No Channel this user and Category allow can be used.                                                     |
+| `unknown_user`     | auth knows no such user.                                                                                 |
+| `no_contact_point` | The user's email is unverified, or they are banned (other than a 2FA lockout). Apps can't tell which.    |
+| `unavailable`      | notifications has no cached Contact point and auth is unreachable. Nothing was sent; the App may retry.  |
+| `suppressed`       | The Contact point is suppressed: a hard bounce, a complaint about Transactional email, or a STOP reply.  |
+| `send_failed`      | The email provider refused the send. Only that.                                                          |
+
+The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null` and `isMember(userId, organizationId)` → `boolean`. A Contact point is verified and active.
+
+## How the email renders
+
+A Notification's email uses the design-system's `wrapSimpleMessage`:
+
+- the subject and the headline are `title`;
+- the body is `body`;
+- the CTA is "View in Scene Ready", to `props.origin + link`;
+- no greeting, no per-call CTA label, and no alert layout for `high` Notifications.
+
+The unsubscribe link goes in the wrapper's footer (design-system#36, notifications#19).
+
+## Preferences
+
+A user's Preferences live in the notifications Worker; auth's settings screen reads and writes them through a separate `Preferences` entrypoint (notifications#18, its ADR 0003). The types are `Preferences` and its result types in `@scene-ready/commons/notifications`.
+
+### Trust
+
+Only `props.app === 'auth'` may call it; every other caller is refused. auth binds it as `NOTIFY_PREFERENCES`:
+
+```jsonc
+"services": [
+  {
+    "binding": "NOTIFY_PREFERENCES",
+    "service": "notifications-prod",
+    "entrypoint": "Preferences",
+    "props": { "app": "auth" }
+  }
+]
+```
+
+The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `actorUserId` for Requirements, as an argument; there is no token from the user. Before it calls, auth checks the session, and for `setRequirement` that the caller is an owner or admin of the org. These methods are never on `Notify`.
+
+### Read
+
+`getSettings(userId, orgIds)` returns the whole tab in one call. `orgIds` are the user's own org memberships, which auth passes, so the read never calls `Directory`.
+
+- `defaults`: the user defaults.
+  - `channels`: the Channels on by default.
+  - `quietHours`: `{ start, end }` as 24-hour `HH:MM` in the user's time zone, or `null`.
+  - `timeZone`: IANA.
+  - `digest`: `{ at, via }`. `at` is `{ kind: 'time', time: 'HH:MM' }` or `{ kind: 'rollover', orgId }`, the org's Operational Day rollover. `via` is `email` or `push`.
+  - `highBreaksQuiet`: whether `high` Urgency may break quiet hours.
+
+  All but `channels` are stored, not yet acted on.
+
+- `apps`: `{ app, categories }[]`, active Categories only; Retired categories are left out. Each Category has:
+  - `id`: the full `<app>.<key>`.
+  - `label` and `description`: from the newest Live manifest that holds it.
+  - `channels`: `allowed` ∩ `reachable`. A Category with no reachable Channel is still listed, with `[]`.
+  - `override`: `{ channels?, deliveryMode? }` as stored, or `null`.
+  - `effective`: `{ channels, deliveryMode }` after clamping.
+  - `locked`: `userCanDisable: false`. The screen offers no "off".
+  - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
+- `mutes`: `{ apps, orgs }`.
+- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; SMS and push only with a Contact point stored in notifications.
+
+auth turns App and org ids into names itself. `DeliveryMode` is `immediate`, `digest` or `off`.
+
+### Write
+
+One method per layer:
+
+| Method                                                     | Writes                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `setDefaults(userId, patch)`                               | Any of the user defaults. Shallow: each field given replaces the stored one whole.                |
+| `setCategory(userId, category, override \| null)`          | A Category override, `{ channels?, deliveryMode? }`. `null` clears it. `category` is the full id. |
+| `setMute(userId, { kind: 'app' \| 'org', target }, muted)` | An App or org Mute.                                                                               |
+| `setRequirement(actorUserId, orgId, category, required)`   | An org's Requirement. `actorUserId` is stored as `set_by`.                                        |
+
+`listRequirements(orgId)` returns the active Categories grouped by App, each `{ id, label, description?, required }`, for auth's org admin page.
+
+Every write answers `{ ok: true }`, `{ ok: false, reason: 'invalid', issues }` or `{ ok: false, reason: 'unknown_category' }`, and is idempotent. Writes are checked against the current registry:
+
+- an unknown or Retired category is `unknown_category`;
+- Channels outside `allowed`, and `off` on a `locked` Category, are `invalid`;
+- an App Mute needs a registered App;
+- org ids are trusted from auth.
+
+Preferences are never rewritten when a Manifest changes. Rows already stored are clamped when Policy reads them.
