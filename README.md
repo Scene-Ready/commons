@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types, product analytics, sending feedback, and geocoding over geo. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types, product analytics, sending feedback, geocoding over geo, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Runs in           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -21,6 +21,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                       | browser, SSR      |
 | `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result (`GeocodeBatch` for a batch) and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/auth`              | auth's `Directory` entrypoint as a caller sees it: `Directory` (`contact`, `isMember`) and `Contact`. Types only                                                                                                                                                                                                                                                                                                                                                                                                  | anywhere          |
+| `@scene-ready/commons/theme`             | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                   | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -319,6 +320,29 @@ if (answer.ok)
 The whole call fails only when the batch is malformed or too big (`invalid`) or geo's provider is down (`unavailable`); otherwise each id has its own result, with the same codes as `geocode`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
+
+### Theme
+
+Every app shares one cookie, `sr.theme`: `light` or `dark`, and no cookie means System, where the design system follows the OS. Set it on `sceneready.app` in prod and `dev.sceneready.app` in dev, so the choice holds across apps; leave `domain` out on localhost. Pass the domain in from your own config.
+
+On the server, render `data-theme` from the request, and put the head script first in `<head>`, so prerendered pages, which have no request, get it before first paint:
+
+```ts
+import { readThemePreference, themeAttribute, themeHeadScript } from '@scene-ready/commons/theme';
+
+const theme = themeAttribute(readThemePreference(request.headers.get('Cookie')));
+// <html data-theme={theme}>: no attribute when undefined
+// <head><script>{themeHeadScript()}</script>…
+```
+
+`themeHeadScript()` returns the same string every time; with a CSP, allow its `sha256-` hash. In the browser:
+
+```ts
+import { applyTheme, onThemeChange, setThemePreference } from '@scene-ready/commons/theme';
+
+setThemePreference('dark', { domain: 'sceneready.app' }); // writes the cookie and applies it
+const stop = onThemeChange(applyTheme); // another tab or app, or the OS while on System
+```
 
 ## What belongs here
 

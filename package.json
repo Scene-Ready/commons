@@ -1,7 +1,7 @@
 {
   "name": "@scene-ready/commons",
-  "version": "0.21.0",
-  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract (sendEmail and notify), OIDC sign-in and claims, product analytics, feedback, the geo binding types, the auth Directory types.",
+  "version": "0.22.0",
+  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract (sendEmail and notify), OIDC sign-in and claims, product analytics, feedback, the geo binding types, the auth Directory types, the shared theme cookie.",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -77,6 +77,10 @@
     "./auth": {
       "types": "./dist/auth/index.d.ts",
       "default": "./dist/auth/index.js"
+    },
+    "./theme": {
+      "types": "./dist/theme/index.d.ts",
+      "default": "./dist/theme/index.js"
     },
     "./package.json": "./package.json"
   },
