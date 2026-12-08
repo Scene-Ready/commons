@@ -1,0 +1,119 @@
+/**
+ * The notifications Worker's `Preferences` entrypoint, which auth's settings
+ * screen calls over its `NOTIFY_PREFERENCES` binding. Types only. Only
+ * `props.app === 'auth'` may call it; auth checks the session, and org admin
+ * rights for `setRequirement`, before it calls. The contract is the
+ * Preferences section of `docs/contracts/notifications.md`.
+ */
+
+import type { Channel } from './notify.js';
+
+/** How one Category reaches the user: now, in their Digest, or not at all. */
+export type DeliveryMode = 'immediate' | 'digest' | 'off';
+
+/** A daily window, in the user's time zone, as 24-hour `HH:MM`. `end` before `start` crosses midnight. */
+export interface QuietHours {
+  start: string;
+  end: string;
+}
+
+/** When the Digest goes out: a time the user picks (`HH:MM`), or an org's Operational Day rollover. */
+export type DigestAt = { kind: 'time'; time: string } | { kind: 'rollover'; orgId: string };
+
+export interface DigestSchedule {
+  at: DigestAt;
+  /** One email, or one push linking to the App's inbox. */
+  via: 'email' | 'push';
+}
+
+/** The first layer of Preferences. All but `channels` are stored, not yet acted on. */
+export interface UserDefaults {
+  /** The Channels on by default. */
+  channels: Channel[];
+  quietHours: QuietHours | null;
+  /** IANA, such as `America/Chicago`. */
+  timeZone: string;
+  digest: DigestSchedule;
+  /** Whether `high` Urgency may break quiet hours. */
+  highBreaksQuiet: boolean;
+}
+
+/** A Category override as stored: either field may be left to the defaults. */
+export interface CategoryOverride {
+  channels?: Channel[];
+  deliveryMode?: DeliveryMode;
+}
+
+/** What actually applies to a Category, after clamping. */
+export interface CategoryChoice {
+  channels: Channel[];
+  deliveryMode: DeliveryMode;
+}
+
+/** One active Category on the settings screen. */
+export interface CategorySettings {
+  /** The full id, `<app>.<key>`. */
+  id: string;
+  /** From the newest Live manifest that holds the Category. */
+  label: string;
+  description?: string;
+  /** The Channels the user may choose: `allowed` ∩ `reachable`. Empty when none is reachable. */
+  channels: Channel[];
+  override: CategoryOverride | null;
+  effective: CategoryChoice;
+  /** `userCanDisable: false`: no "off" choice. */
+  locked: boolean;
+  /** The orgs, of those passed to `getSettings`, that require it. */
+  requiredBy: string[];
+}
+
+/** The whole Notifications tab for one user. */
+export interface Settings {
+  defaults: UserDefaults;
+  /** Active Categories, grouped by App. Retired ones are left out. */
+  apps: { app: string; categories: CategorySettings[] }[];
+  mutes: { apps: string[]; orgs: string[] };
+  /** The Channels the user can be reached on. Email always. */
+  reachable: Channel[];
+}
+
+/** One switch that stops every Notification from an App, or from an org. */
+export interface MuteTarget {
+  kind: 'app' | 'org';
+  target: string;
+}
+
+/** One active Category on an org's Requirements page. */
+export interface RequirementSetting {
+  id: string;
+  label: string;
+  description?: string;
+  required: boolean;
+}
+
+/** Every write answers this. Writes are idempotent. */
+export type PreferencesResult =
+  { ok: true } | { ok: false; reason: 'invalid' | 'unknown_category'; issues?: string[] };
+
+/** The notifications Worker's `Preferences` entrypoint, as auth sees it over `NOTIFY_PREFERENCES`. */
+export interface Preferences {
+  /** The whole tab in one call. `orgIds` are the user's own org memberships, from auth. */
+  getSettings(userId: string, orgIds: string[]): Promise<Settings>;
+  setDefaults(userId: string, patch: Partial<UserDefaults>): Promise<PreferencesResult>;
+  /** `category` is the full `<app>.<key>`; `null` clears the override. */
+  setCategory(
+    userId: string,
+    category: string,
+    override: CategoryOverride | null,
+  ): Promise<PreferencesResult>;
+  setMute(userId: string, target: MuteTarget, muted: boolean): Promise<PreferencesResult>;
+  /** `actorUserId` is the org owner or admin auth checked; it is stored as `set_by`. */
+  setRequirement(
+    actorUserId: string,
+    orgId: string,
+    category: string,
+    required: boolean,
+  ): Promise<PreferencesResult>;
+  /** Active Categories grouped by App, each marked required or not, for auth's org admin page. */
+  listRequirements(orgId: string): Promise<{ app: string; categories: RequirementSetting[] }[]>;
+}

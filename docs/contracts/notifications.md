@@ -147,4 +147,69 @@ The unsubscribe link goes in the wrapper's footer (design-system#36, notificatio
 
 ## Preferences
 
-To come in a later release.
+A user's Preferences live in the notifications Worker; auth's settings screen reads and writes them through a separate `Preferences` entrypoint (notifications#18, its ADR 0003). The types are `Preferences` and its result types in `@scene-ready/commons/notifications`.
+
+### Trust
+
+Only `props.app === 'auth'` may call it; every other caller is refused. auth binds it as `NOTIFY_PREFERENCES`:
+
+```jsonc
+"services": [
+  {
+    "binding": "NOTIFY_PREFERENCES",
+    "service": "notifications-prod",
+    "entrypoint": "Preferences",
+    "props": { "app": "auth" }
+  }
+]
+```
+
+The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `actorUserId` for Requirements, as an argument; there is no token from the user. Before it calls, auth checks the session, and for `setRequirement` that the caller is an owner or admin of the org. These methods are never on `Notify`.
+
+### Read
+
+`getSettings(userId, orgIds)` returns the whole tab in one call. `orgIds` are the user's own org memberships, which auth passes, so the read never calls `Directory`.
+
+- `defaults`: the user defaults.
+  - `channels`: the Channels on by default.
+  - `quietHours`: `{ start, end }` as 24-hour `HH:MM` in the user's time zone, or `null`.
+  - `timeZone`: IANA.
+  - `digest`: `{ at, via }`. `at` is `{ kind: 'time', time: 'HH:MM' }` or `{ kind: 'rollover', orgId }`, the org's Operational Day rollover. `via` is `email` or `push`.
+  - `highBreaksQuiet`: whether `high` Urgency may break quiet hours.
+
+  All but `channels` are stored, not yet acted on.
+
+- `apps`: `{ app, categories }[]`, active Categories only; Retired categories are left out. Each Category has:
+  - `id`: the full `<app>.<key>`.
+  - `label` and `description`: from the newest Live manifest that holds it.
+  - `channels`: `allowed` ∩ `reachable`. A Category with no reachable Channel is still listed, with `[]`.
+  - `override`: `{ channels?, deliveryMode? }` as stored, or `null`.
+  - `effective`: `{ channels, deliveryMode }` after clamping.
+  - `locked`: `userCanDisable: false`. The screen offers no "off".
+  - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
+- `mutes`: `{ apps, orgs }`.
+- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; SMS and push only with a Contact point stored in notifications.
+
+auth turns App and org ids into names itself. `DeliveryMode` is `immediate`, `digest` or `off`.
+
+### Write
+
+One method per layer:
+
+| Method                                                     | Writes                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `setDefaults(userId, patch)`                               | Any of the user defaults.                                                                         |
+| `setCategory(userId, category, override \| null)`          | A Category override, `{ channels?, deliveryMode? }`. `null` clears it. `category` is the full id. |
+| `setMute(userId, { kind: 'app' \| 'org', target }, muted)` | An App or org Mute.                                                                               |
+| `setRequirement(actorUserId, orgId, category, required)`   | An org's Requirement. `actorUserId` is stored as `set_by`.                                        |
+
+`listRequirements(orgId)` returns the active Categories grouped by App, each `{ id, label, description?, required }`, for auth's org admin page.
+
+Every write answers `{ ok: true }` or `{ ok: false, reason: 'invalid' | 'unknown_category', issues? }`, and is idempotent. Writes are checked against the current registry:
+
+- an unknown or Retired category is `unknown_category`;
+- Channels outside `allowed`, and `off` on a `locked` Category, are `invalid`;
+- an App Mute needs a registered App;
+- org ids are trusted from auth.
+
+Preferences are never rewritten when a Manifest changes. Rows already stored are clamped when Policy reads them.

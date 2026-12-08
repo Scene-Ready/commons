@@ -200,3 +200,4 @@ export function validateEmailInput(input: unknown): EmailValidation {
 }
 
 export * from './notify.js';
+export * from './preferences.js';
