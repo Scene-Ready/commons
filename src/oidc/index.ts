@@ -180,11 +180,11 @@ const NOT_SIGNED_IN = new Set([
 ]);
 
 /** An OAuth error code as auth sends it; anything else could be chosen by whoever built the URL. */
-const ERROR_CODE = /^[a-z0-9_]{1,64}$/;
+const OAUTH_ERROR_CODE = /^[a-z0-9_]{1,64}$/;
 
 /** The error code to report, or `unknown` when it isn't shaped like one. */
-function errorCode(error: string): string {
-  return ERROR_CODE.test(error) ? error : 'unknown';
+function reportableErrorCode(error: string): string {
+  return OAUTH_ERROR_CODE.test(error) ? error : 'unknown';
 }
 
 export function createOidcClient(config: OidcClientConfig): OidcClient {
@@ -341,7 +341,7 @@ export function createOidcClient(config: OidcClientConfig): OidcClient {
           if (error.error === 'temporarily_unavailable' || error.error === 'server_error') {
             return { ok: false, reason: 'unavailable' };
           }
-          return { ok: false, reason: 'refused', error: errorCode(error.error) };
+          return { ok: false, reason: 'refused', error: reportableErrorCode(error.error) };
         }
         return { ok: false, reason: 'invalid' };
       }

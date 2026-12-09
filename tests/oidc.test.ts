@@ -93,36 +93,15 @@ describe('createOidcClient sign-in', () => {
     });
   });
 
-  it("answers a refusal it does not map as refused, with auth's error code", async () => {
-    const { issuer, client } = setup();
-    issuer.nextAuthorize({ error: 'invalid_target' });
-    const { url, pending } = await start(client);
-
-    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
-      ok: false,
-      reason: 'refused',
-      error: 'invalid_target',
-    });
-  });
-
-  it('answers login_required on a sign-in that was not silent as refused', async () => {
-    const { issuer, client } = setup();
-    issuer.nextAuthorize({ error: 'login_required' });
-    const { url, pending } = await start(client);
-
-    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
-      ok: false,
-      reason: 'refused',
-      error: 'login_required',
-    });
-  });
-
   it.each([
-    ['upper case', 'Invalid_Target'],
-    ['a space', 'invalid target'],
-    ['markup', '<script>'],
-    ['65 characters', 'a'.repeat(65)],
-  ])('reports an error code with %s as unknown', async (_, error) => {
+    ['invalid_target', 'invalid_target', 'invalid_target'],
+    ['login_required on a sign-in that was not silent', 'login_required', 'login_required'],
+    ['a 64-character code', 'a'.repeat(64), 'a'.repeat(64)],
+    ['upper case', 'Invalid_Target', 'unknown'],
+    ['a space', 'invalid target', 'unknown'],
+    ['markup', '<script>', 'unknown'],
+    ['a 65-character code', 'a'.repeat(65), 'unknown'],
+  ])('answers a refusal it does not map, %s, as refused', async (_, error, reported) => {
     const { issuer, client } = setup();
     issuer.nextAuthorize({ error });
     const { url, pending } = await start(client);
@@ -130,19 +109,7 @@ describe('createOidcClient sign-in', () => {
     expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
       ok: false,
       reason: 'refused',
-      error: 'unknown',
-    });
-  });
-
-  it('reports a 64-character error code as written', async () => {
-    const { issuer, client } = setup();
-    issuer.nextAuthorize({ error: 'a'.repeat(64) });
-    const { url, pending } = await start(client);
-
-    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
-      ok: false,
-      reason: 'refused',
-      error: 'a'.repeat(64),
+      error: reported,
     });
   });
 
@@ -160,6 +127,17 @@ describe('createOidcClient sign-in', () => {
   describe('answers invalid', () => {
     it('for a state mismatch', async () => {
       const { issuer, client } = setup();
+      const { url, pending } = await start(client);
+      const callback = await follow(issuer, url);
+      expect(await client.finishSignIn(callback, { ...pending, state: 'other' })).toEqual({
+        ok: false,
+        reason: 'invalid',
+      });
+    });
+
+    it('for a state mismatch on a refusal, not refused', async () => {
+      const { issuer, client } = setup();
+      issuer.nextAuthorize({ error: 'invalid_target' });
       const { url, pending } = await start(client);
       const callback = await follow(issuer, url);
       expect(await client.finishSignIn(callback, { ...pending, state: 'other' })).toEqual({
