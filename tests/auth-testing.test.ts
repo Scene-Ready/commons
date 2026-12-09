@@ -1,5 +1,12 @@
-import type { Contact, Directory } from '../src/auth/index.js';
-import { directoryContract } from '../src/auth/testing.js';
+import {
+  SEARCH_ORGS_LIMIT,
+  type Contact,
+  type FeedbackDirectory,
+  type NotificationsDirectory,
+  type OrgMember,
+  type OrgSummary,
+} from '../src/auth/index.js';
+import { directoryContract, feedbackDirectoryContract } from '../src/auth/testing.js';
 
 const reyes: Contact = { email: 'Reyes@BooneFire.org', emailVerified: true, active: true };
 const contacts: Record<string, Contact> = {
@@ -9,7 +16,7 @@ const contacts: Record<string, Contact> = {
 };
 const memberships = new Set(['usr_reyes org_boone']);
 
-const directory: Directory = {
+const directory: NotificationsDirectory = {
   contact: async (userId) => contacts[userId] ?? null,
   isMember: async (userId, organizationId) => memberships.has(`${userId} ${organizationId}`),
 };
@@ -22,4 +29,40 @@ directoryContract('An in-memory Directory', async () => ({
   unknownUserId: 'usr_ghost',
   orgId: 'org_boone',
   otherOrgId: 'org_story',
+}));
+
+const ames: OrgSummary = { id: 'org_ames', name: 'Ames Fire', slug: 'ames-fire' };
+const story: OrgSummary = { id: 'org_story', name: 'Story County Ames Rescue', slug: 'story' };
+const amesMembers: OrgMember[] = [
+  { userId: 'usr_chen', name: 'Dana Chen', email: 'chen@amesfire.org', role: 'admin' },
+  { userId: 'usr_ortiz', name: 'Sam Ortiz', email: 'ortiz@amesfire.org', role: 'owner' },
+];
+const orgs = [story, ames, { id: 'org_personal_chen', name: 'Personal', slug: 'p-chen' }];
+const personalIds = new Set(['org_personal_chen']);
+const tiers: Record<string, string> = { 'org_ames platform': 'pro' };
+
+const feedbackDirectory: FeedbackDirectory = {
+  searchOrgs: async (fragment) => {
+    const needle = fragment.trim().toLowerCase();
+    if (!needle) return [];
+    const starts = (o: OrgSummary) => (o.name.toLowerCase().startsWith(needle) ? 0 : 1);
+    return orgs
+      .filter((o) => !personalIds.has(o.id) && o.name.toLowerCase().includes(needle))
+      .sort((a, b) => starts(a) - starts(b) || a.name.localeCompare(b.name))
+      .slice(0, SEARCH_ORGS_LIMIT);
+  },
+  orgMembers: async (organizationId) => (organizationId === ames.id ? amesMembers : []),
+  orgTier: async (organizationId, productSlug) => tiers[`${organizationId} ${productSlug}`] ?? null,
+};
+
+feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
+  directory: feedbackDirectory,
+  fragment: 'ames',
+  startingWith: ames,
+  containing: story,
+  personalOrgId: 'org_personal_chen',
+  members: amesMembers,
+  unknownOrgId: 'org_ghost',
+  grant: { productSlug: 'platform', tierSlug: 'pro' },
+  ungrantedProductSlug: 'quarters',
 }));

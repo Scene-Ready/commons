@@ -9,11 +9,17 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Contact, Directory } from './index.js';
+import type {
+  Contact,
+  FeedbackDirectory,
+  NotificationsDirectory,
+  OrgMember,
+  OrgSummary,
+} from './index.js';
 
 /** The users and orgs a `Directory` under test must hold, however it was seeded. */
 export interface DirectoryFixture {
-  directory: Directory;
+  directory: NotificationsDirectory;
   /** Verified, not banned, and a member of `orgId`. */
   member: { userId: string; contact: Contact };
   /** Exists with an unverified email, not banned. */
@@ -28,7 +34,7 @@ export interface DirectoryFixture {
 }
 
 /**
- * Registers a `describe` block that checks `contact()` and `isMember()`
+ * Registers a `describe` block that checks `notifications`' methods, `contact()` and `isMember()`,
  * against the fixture `setup` returns. `setup` runs before each test.
  */
 export function directoryContract(name: string, setup: () => Promise<DirectoryFixture>): void {
@@ -73,6 +79,98 @@ export function directoryContract(name: string, setup: () => Promise<DirectoryFi
 
     it('answers false for a user it doesn’t know', async () => {
       expect(await fixture.directory.isMember(fixture.unknownUserId, fixture.orgId)).toBe(false);
+    });
+  });
+}
+
+/** The Organizations and Grants a `FeedbackDirectory` under test must hold, however it was seeded. */
+export interface FeedbackDirectoryFixture {
+  directory: FeedbackDirectory;
+  /** Contained in exactly two Shared org names, `startingWith`'s and `containing`'s, and no others. */
+  fragment: string;
+  /** A Shared org whose name starts with `fragment`, ignoring case. */
+  startingWith: OrgSummary;
+  /** A Shared org whose name contains `fragment` but doesn't start with it. */
+  containing: OrgSummary;
+  /** A Personal org, named "Personal" like every one. */
+  personalOrgId: string;
+  /** `startingWith`'s members, at least two, ordered by name. */
+  members: OrgMember[];
+  /** auth knows no such org. */
+  unknownOrgId: string;
+  /** A Product `startingWith` has a Grant for, and its Effective entitlement Tier's slug. */
+  grant: { productSlug: string; tierSlug: string };
+  /** A Product `startingWith` has no Grant for. */
+  ungrantedProductSlug: string;
+}
+
+/**
+ * Registers a `describe` block that checks `feedback`'s methods,
+ * `searchOrgs()`, `orgMembers()` and `orgTier()`, against the fixture
+ * `setup` returns. `setup` runs before each test.
+ */
+export function feedbackDirectoryContract(
+  name: string,
+  setup: () => Promise<FeedbackDirectoryFixture>,
+): void {
+  describe(`${name} keeps the feedback Directory contract`, () => {
+    let fixture: FeedbackDirectoryFixture;
+    beforeEach(async () => {
+      fixture = await setup();
+    });
+
+    it('finds orgs by a fragment of their name, those starting with it first', async () => {
+      expect(await fixture.directory.searchOrgs(fixture.fragment)).toEqual([
+        fixture.startingWith,
+        fixture.containing,
+      ]);
+    });
+
+    it('ignores case and surrounding spaces in the fragment', async () => {
+      expect(await fixture.directory.searchOrgs(` ${fixture.fragment.toUpperCase()} `)).toEqual([
+        fixture.startingWith,
+        fixture.containing,
+      ]);
+    });
+
+    it('leaves Personal orgs out', async () => {
+      const found = await fixture.directory.searchOrgs('Personal');
+      expect(found.map((org) => org.id)).not.toContain(fixture.personalOrgId);
+    });
+
+    it('finds nothing for a blank fragment', async () => {
+      expect(await fixture.directory.searchOrgs('  ')).toEqual([]);
+    });
+
+    it('treats % and _ as plain characters', async () => {
+      expect(await fixture.directory.searchOrgs('%')).toEqual([]);
+      expect(await fixture.directory.searchOrgs('_')).toEqual([]);
+    });
+
+    it('lists an org’s members by name', async () => {
+      expect(await fixture.directory.orgMembers(fixture.startingWith.id)).toEqual(fixture.members);
+    });
+
+    it('lists no members for an org it doesn’t know', async () => {
+      expect(await fixture.directory.orgMembers(fixture.unknownOrgId)).toEqual([]);
+    });
+
+    it('answers the Tier of an org’s Grant for a Product', async () => {
+      expect(
+        await fixture.directory.orgTier(fixture.startingWith.id, fixture.grant.productSlug),
+      ).toBe(fixture.grant.tierSlug);
+    });
+
+    it('answers null for a Product the org has no Grant for', async () => {
+      expect(
+        await fixture.directory.orgTier(fixture.startingWith.id, fixture.ungrantedProductSlug),
+      ).toBeNull();
+    });
+
+    it('answers null for an org it doesn’t know', async () => {
+      expect(
+        await fixture.directory.orgTier(fixture.unknownOrgId, fixture.grant.productSlug),
+      ).toBeNull();
     });
   });
 }
