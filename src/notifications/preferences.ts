@@ -103,12 +103,18 @@ export interface Preferences {
   getSettings(userId: string, orgIds: string[]): Promise<Settings>;
   /** Shallow: each field given replaces the stored one whole, `digest` and `quietHours` included. */
   setDefaults(userId: string, patch: Partial<UserDefaults>): Promise<PreferencesResult>;
-  /** `category` is the full `<app>.<key>`; `null` clears the override. */
+  /**
+   * `category` is the full `<app>.<key>`; `null` clears the override. An
+   * unknown or Retired category is `unknown_category`; Channels outside
+   * `allowed`, `off` on a `locked` Category and `digest` on one with
+   * `digest: 'never'` are `invalid`.
+   */
   setCategory(
     userId: string,
     category: string,
     override: CategoryOverride | null,
   ): Promise<PreferencesResult>;
+  /** Muting an App that never registered is `invalid`; unmuting is always accepted. */
   setMute(userId: string, target: MuteTarget, muted: boolean): Promise<PreferencesResult>;
   /** `actorUserId` is the org owner or admin auth checked; it is stored as `set_by`. */
   setRequirement(

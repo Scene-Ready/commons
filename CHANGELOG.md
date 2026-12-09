@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## Unreleased
+
+- `notifications`: The Preferences contract records three choices notifications made when it built the entrypoint (notifications#40, notifications#48). Docs and doc comments only; no type changes. `setCategory` refuses `deliveryMode: 'digest'` on a Category with `digest: 'never'` as `invalid`. `setMute` needs a registered App only to mute it; unmuting is always accepted. A `locked` Category accepts `channels: []`, and Policy sends it by email. The contract also lists the user defaults a user who has set none gets.
+
 ## 0.22.0 — 2026-12-08
 
 - `theme`: New entry point for the `sr.theme` cookie every app reads and writes (commons#86): `light` or `dark`, and no cookie means System. Server: `readThemePreference(cookieHeader)` (a missing, empty or unknown value is `system`), `themeCookie(preference, { domain? })` (a `Set-Cookie` value with `Path=/; SameSite=Lax; Secure; Max-Age=31536000`, `Domain=` when given, never `HttpOnly`; `system` deletes it with `Max-Age=0`) and `themeAttribute(preference)` for `<html data-theme>` (`undefined` for System). `themeHeadScript()` returns a fixed inline script that sets or removes `data-theme` from the cookie before first paint and never throws, so a CSP can hash it. Browser: `setThemePreference(preference, { domain? })` writes the cookie and applies the attribute, `applyTheme(preference)` applies it alone, `resolveTheme(preference, prefersDark)`, and `onThemeChange(callback)` follows another tab or app (`cookieStore` `change`, else a re-read on `focus` and `visibilitychange`) and the OS scheme while the preference is System, returning an unsubscribe function. Also `ThemePreference`, `ResolvedTheme`, `THEME_COOKIE` and `THEME_COOKIE_MAX_AGE`. No new dependency.

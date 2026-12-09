@@ -177,7 +177,7 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `digest`: `{ at, via }`. `at` is `{ kind: 'time', time: 'HH:MM' }` or `{ kind: 'rollover', orgId }`, the org's Operational Day rollover. `via` is `email` or `push`.
   - `highBreaksQuiet`: whether `high` Urgency may break quiet hours.
 
-  All but `channels` are stored, not yet acted on.
+  All but `channels` are stored, not yet acted on. A user who has set none gets every Channel on, no quiet hours, `America/Chicago`, a Digest at `07:00` by email, and `highBreaksQuiet: true`; a field never set reads as its default.
 
 - `apps`: `{ app, categories }[]`, active Categories only; Retired categories are left out. Each Category has:
   - `id`: the full `<app>.<key>`.
@@ -185,7 +185,7 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `channels`: `allowed` ∩ `reachable`. A Category with no reachable Channel is still listed, with `[]`.
   - `override`: `{ channels?, deliveryMode? }` as stored, or `null`.
   - `effective`: `{ channels, deliveryMode }` after clamping.
-  - `locked`: `userCanDisable: false`. The screen offers no "off".
+  - `locked`: `userCanDisable: false`. The screen offers no "off". Its Channels are still the user's, `[]` included: Policy then sends it by email, the floor.
   - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
 - `mutes`: `{ apps, orgs }`.
 - `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; SMS and push only with a Contact point stored in notifications.
@@ -208,8 +208,8 @@ One method per layer:
 Every write answers `{ ok: true }`, `{ ok: false, reason: 'invalid', issues }` or `{ ok: false, reason: 'unknown_category' }`, and is idempotent. Writes are checked against the current registry:
 
 - an unknown or Retired category is `unknown_category`;
-- Channels outside `allowed`, and `off` on a `locked` Category, are `invalid`;
-- an App Mute needs a registered App;
+- Channels outside `allowed`, `off` on a `locked` Category, and `digest` on a Category with `digest: 'never'`, are `invalid`;
+- muting an App needs a registered App (unmuting never does);
 - org ids are trusted from auth.
 
 Preferences are never rewritten when a Manifest changes. Rows already stored are clamped when Policy reads them.
