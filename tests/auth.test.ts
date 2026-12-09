@@ -2,6 +2,7 @@ import { describe, expectTypeOf, it } from 'vitest';
 import type {
   Contact,
   Directory,
+  DirectoryUser,
   FeedbackDirectory,
   NotificationsDirectory,
   OrgMember,
@@ -25,7 +26,7 @@ describe('auth', () => {
     expectTypeOf<Directory['isMember']>().returns.resolves.toEqualTypeOf<boolean>();
   });
 
-  it('types an object with searchOrgs, orgMembers and orgTier as feedback’s Directory', () => {
+  it('types an object with searchOrgs, orgMembers, orgTier and userByEmail as feedback’s Directory', () => {
     const orgs: OrgSummary[] = [{ id: 'org_ames', name: 'Ames Fire', slug: 'ames-fire' }];
     const members: Record<string, OrgMember[]> = {
       org_ames: [{ userId: 'usr_1', name: 'Dana Chen', email: 'chen@amesfire.org', role: 'owner' }],
@@ -35,8 +36,17 @@ describe('auth', () => {
       orgMembers: async (organizationId: string) => members[organizationId] ?? [],
       orgTier: async (organizationId: string, productSlug: string) =>
         organizationId === 'org_ames' && productSlug === 'platform' ? 'pro' : null,
+      userByEmail: async (email: string): Promise<DirectoryUser | null> =>
+        email === 'chen@amesfire.org'
+          ? {
+              userId: 'usr_1',
+              name: 'Dana Chen',
+              orgs: [{ id: 'org_ames', name: 'Ames Fire', role: 'owner' }],
+            }
+          : null,
     };
     expectTypeOf(directory).toExtend<FeedbackDirectory>();
     expectTypeOf<Directory['orgTier']>().returns.resolves.toEqualTypeOf<string | null>();
+    expectTypeOf<Directory['userByEmail']>().returns.resolves.toEqualTypeOf<DirectoryUser | null>();
   });
 });

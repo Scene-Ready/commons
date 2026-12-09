@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type {
   Contact,
+  DirectoryUser,
   FeedbackDirectory,
   NotificationsDirectory,
   OrgMember,
@@ -83,6 +84,12 @@ export function directoryContract(name: string, setup: () => Promise<DirectoryFi
   });
 }
 
+/** A user `userByEmail` finds: their email in lower case, as auth stores it, and what it answers. */
+export interface SenderFixture {
+  email: string;
+  user: DirectoryUser;
+}
+
 /** The Organizations and Grants a `FeedbackDirectory` under test must hold, however it was seeded. */
 export interface FeedbackDirectoryFixture {
   directory: FeedbackDirectory;
@@ -102,6 +109,16 @@ export interface FeedbackDirectoryFixture {
   grant: { productSlug: string; tierSlug: string };
   /** A Product `startingWith` has no Grant for. */
   ungrantedProductSlug: string;
+  /** A user with a verified email, not banned, in at least two Organizations. */
+  sender: SenderFixture;
+  /** A user with a verified email who is in no Organization: `user.orgs` is empty. */
+  orglessSender: SenderFixture;
+  /** A banned user with a verified email: not a 2FA lockout, not expired. */
+  bannedSender: SenderFixture;
+  /** The email of a user who hasn't verified it. */
+  unverifiedEmail: string;
+  /** An email no user has. */
+  unknownEmail: string;
 }
 
 /**
@@ -171,6 +188,32 @@ export function feedbackDirectoryContract(
       expect(
         await fixture.directory.orgTier(fixture.unknownOrgId, fixture.grant.productSlug),
       ).toBeNull();
+    });
+
+    it('finds a user by verified email, ignoring case and surrounding spaces', async () => {
+      expect(
+        await fixture.directory.userByEmail(` ${fixture.sender.email.toUpperCase()} `),
+      ).toEqual(fixture.sender.user);
+    });
+
+    it('finds a user in no Organization, with no orgs', async () => {
+      expect(await fixture.directory.userByEmail(fixture.orglessSender.email)).toEqual(
+        fixture.orglessSender.user,
+      );
+    });
+
+    it('finds a banned user like any other', async () => {
+      expect(await fixture.directory.userByEmail(fixture.bannedSender.email)).toEqual(
+        fixture.bannedSender.user,
+      );
+    });
+
+    it('answers null for an email that isn’t verified, as for no match', async () => {
+      expect(await fixture.directory.userByEmail(fixture.unverifiedEmail)).toBeNull();
+    });
+
+    it('answers null for an email no user has', async () => {
+      expect(await fixture.directory.userByEmail(fixture.unknownEmail)).toBeNull();
     });
   });
 }
