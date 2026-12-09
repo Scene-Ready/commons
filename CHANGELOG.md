@@ -2,7 +2,7 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
-## Unreleased
+## 0.25.0 — 2026-12-09
 
 - `oidc`: **Breaking** for code that checks every `reason` `finishSignIn` can give: `FinishSignInResult` gains `{ ok: false, reason: 'refused', error }` (commons#93, quarters#107). An OAuth error from authorize that isn't already mapped, such as `invalid_target`, `invalid_scope`, `unauthorized_client`, or `login_required` on a sign-in that wasn't silent, was `invalid`; it is now `refused`, with auth's error code in `error`. `error` is the code alone, never `error_description` or `error_uri`, so it is safe to log; a code outside `[a-z0-9_]{1,64}` is `'unknown'`. A state mismatch, a pending sign-in that is too old or tampered, a failed token exchange and an ID token or nonce that doesn't verify stay `invalid`; `access_denied` is still `denied`, `temporarily_unavailable` and `server_error` still `unavailable`, and a silent sign-in's refusals still `not_signed_in`.
 - `oidc/testing`: `AuthorizeError` accepts any OAuth error code, so `nextAuthorize({ error: 'invalid_target' })` scripts one.
