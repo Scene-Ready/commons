@@ -44,13 +44,18 @@ export interface FakeIssuer {
   nextActiveOrganization(outcome: StatusOutcome): void;
 }
 
-/** Errors authorize sends back to the redirect URI. */
+/**
+ * Errors authorize sends back to the redirect URI: the refusals a silent
+ * sign-in gets and `access_denied` are named, and any other code (such as
+ * `invalid_target`) is accepted as written.
+ */
 export type AuthorizeError =
   | 'login_required'
   | 'interaction_required'
   | 'consent_required'
   | 'account_selection_required'
-  | 'access_denied';
+  | 'access_denied'
+  | (string & {});
 
 /** A refusal, or a code (random when not given) that the token endpoint will accept. */
 export type AuthorizeOutcome = { code?: string } | { error: AuthorizeError };
