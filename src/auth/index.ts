@@ -3,7 +3,8 @@
  * Types only: nothing here calls auth. auth reads the caller from `props.app`
  * on the binding and allows each method to its own Apps (auth ADR 0010):
  * `notifications` may call `contact` and `isMember`; `feedback` may call
- * `searchOrgs`, `orgMembers` and `orgTier`. Any other call is refused.
+ * `searchOrgs`, `orgMembers`, `orgTier` and `userByEmail`. Any other call is
+ * refused.
  */
 
 /** What auth knows about reaching a user by email. */
@@ -31,6 +32,22 @@ export interface OrgMember {
    * `admin` or `member`, or several of them joined by commas.
    */
   role: string;
+}
+
+/** An Organization a user belongs to, and their role in it. */
+export interface OrgMembership {
+  id: string;
+  name: string;
+  /** As `OrgMember.role`: `owner`, `admin` or `member`, or several joined by commas. */
+  role: string;
+}
+
+/** A user as `userByEmail` finds them. */
+export interface DirectoryUser {
+  userId: string;
+  name: string;
+  /** Every Organization the user is a member of, Personal included, by name. Empty for none. */
+  orgs: OrgMembership[];
 }
 
 /** The most Organizations one `searchOrgs` call returns. */
@@ -61,6 +78,13 @@ export interface FeedbackDirectory {
    * No free-or-paid flag: the caller maps its App to a Product slug.
    */
   orgTier(organizationId: string, productSlug: string): Promise<string | null>;
+  /**
+   * The user whose email is `email`, ignoring case and surrounding spaces,
+   * only when that email is verified: an unverified match is `null`, like no
+   * match. Exact matches only, on the user's current email. A banned user is
+   * found like any other.
+   */
+  userByEmail(email: string): Promise<DirectoryUser | null>;
 }
 
 /** auth's `Directory` entrypoint: every method, whoever may call it. */

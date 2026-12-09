@@ -1,6 +1,7 @@
 import {
   SEARCH_ORGS_LIMIT,
   type Contact,
+  type DirectoryUser,
   type FeedbackDirectory,
   type NotificationsDirectory,
   type OrgMember,
@@ -41,6 +42,36 @@ const orgs = [story, ames, { id: 'org_personal_chen', name: 'Personal', slug: 'p
 const personalIds = new Set(['org_personal_chen']);
 const tiers: Record<string, string> = { 'org_ames platform': 'pro' };
 
+interface UserRecord {
+  email: string;
+  emailVerified: boolean;
+  user: DirectoryUser;
+}
+const chen: DirectoryUser = {
+  userId: 'usr_chen',
+  name: 'Dana Chen',
+  orgs: [
+    { id: 'org_ames', name: 'Ames Fire', role: 'admin' },
+    { id: 'org_personal_chen', name: 'Personal', role: 'owner' },
+  ],
+};
+const ruiz: DirectoryUser = { userId: 'usr_ruiz', name: 'Ana Ruiz', orgs: [] };
+const banned: DirectoryUser = {
+  userId: 'usr_banned',
+  name: 'Lee Park',
+  orgs: [{ id: 'org_story', name: 'Story County Ames Rescue', role: 'member' }],
+};
+const users: UserRecord[] = [
+  { email: 'chen@amesfire.org', emailVerified: true, user: chen },
+  { email: 'ruiz@example.org', emailVerified: true, user: ruiz },
+  { email: 'park@storyrescue.org', emailVerified: true, user: banned },
+  {
+    email: 'new@amesfire.org',
+    emailVerified: false,
+    user: { userId: 'usr_new', name: 'Kim New', orgs: [] },
+  },
+];
+
 const feedbackDirectory: FeedbackDirectory = {
   searchOrgs: async (fragment) => {
     const needle = fragment.trim().toLowerCase();
@@ -53,6 +84,10 @@ const feedbackDirectory: FeedbackDirectory = {
   },
   orgMembers: async (organizationId) => (organizationId === ames.id ? amesMembers : []),
   orgTier: async (organizationId, productSlug) => tiers[`${organizationId} ${productSlug}`] ?? null,
+  userByEmail: async (email) => {
+    const wanted = email.trim().toLowerCase();
+    return users.find((u) => u.emailVerified && u.email === wanted)?.user ?? null;
+  },
 };
 
 feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
@@ -65,4 +100,9 @@ feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
   unknownOrgId: 'org_ghost',
   grant: { productSlug: 'platform', tierSlug: 'pro' },
   ungrantedProductSlug: 'quarters',
+  sender: { email: 'chen@amesfire.org', user: chen },
+  orglessSender: { email: 'ruiz@example.org', user: ruiz },
+  bannedSender: { email: 'park@storyrescue.org', user: banned },
+  unverifiedEmail: 'new@amesfire.org',
+  unknownEmail: 'ghost@amesfire.org',
 }));
