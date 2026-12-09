@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { defineNotifications, notify, type EmailInput } from '../src/notifications/index.js';
+import { createFakeNotify, notifyContract } from '../src/notifications/testing.js';
+
+notifyContract('createFakeNotify', async () => ({
+  notify: createFakeNotify({ app: 'platform' })
+    .suppress('bounced@example.com')
+    .failSendsTo('refused@example.com'),
+  app: 'platform',
+  deliverable: 'Reyes@Example.com',
+  suppressed: 'bounced@example.com',
+  failing: 'refused@example.com',
+}));
+
+const invitation: EmailInput = {
+  to: 'Sam@Example.test',
+  subject: 'You’re invited to Boone County SAR',
+  layout: 'message',
+  content: {
+    headline: 'Join Boone County SAR',
+    body: ['Capt. Reyes invited you to the roster.', 'The link works for 7 days.'],
+    cta: { label: 'Accept invitation', url: 'https://platform.sceneready.app/invite/abc' },
+  },
+};
+
+describe('createFakeNotify', () => {
+  it('records each email it sends, with only the fields the contract defines', async () => {
+    const notify = createFakeNotify({ app: 'platform' });
+    const logo = {
+      ...invitation,
+      content: { ...invitation.content, logoUrl: 'https://x.test/l.png' },
+    };
+    await notify.sendEmail(logo as EmailInput);
+
+    expect(notify.emails).toEqual([invitation]);
+  });
+
+  it('records no email it refused', async () => {
+    const notify = createFakeNotify({ app: 'platform' })
+      .suppress('bounced@example.test')
+      .failSendsTo('refused@example.test');
+    await notify.sendEmail({ ...invitation, to: 'bounced@example.test' });
+    await notify.sendEmail({ ...invitation, to: 'refused@example.test' });
+    await notify.sendEmail({ ...invitation, to: 'not an address' });
+
+    expect(notify.emails).toEqual([]);
+  });
+
+  it('records each Notification the client sends through it, and the Manifest it registered', async () => {
+    const fake = createFakeNotify({ app: 'platform' });
+    const result = await notify(fake, staff, { ...shiftCovered, category: 'shift.covered' });
+    await notify(fake, staff, { ...shiftCovered, category: 'shift.covered', title: '' });
+
+    expect(result).toEqual({ ok: true, id: expect.any(String) });
+    expect(fake.notifications).toEqual([{ ...shiftCovered, category: 'shift.covered' }]);
+    expect(fake.manifests).toEqual([staff]);
+  });
+});
+
+const staff = defineNotifications({
+  app: 'platform',
+  categories: {
+    'shift.covered': {
+      label: 'Shift covered',
+      allowed: ['email', 'push'],
+      default: ['push'],
+      userCanDisable: true,
+      urgency: 'normal',
+      digest: 'allowed',
+    },
+  },
+});
+
+const shiftCovered = {
+  userId: 'usr_reyes',
+  orgId: 'org_boone',
+  title: 'Dana Chen covered your Saturday shift',
+  body: 'You’re off Saturday, December 12.',
+  link: '/schedule/2026-12-12',
+};
