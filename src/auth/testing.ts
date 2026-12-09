@@ -33,40 +33,46 @@ export interface DirectoryFixture {
  */
 export function directoryContract(name: string, setup: () => Promise<DirectoryFixture>): void {
   describe(`${name} keeps the Directory contract`, () => {
-    let f: DirectoryFixture;
+    let fixture: DirectoryFixture;
     beforeEach(async () => {
-      f = await setup();
+      fixture = await setup();
     });
 
     it('answers a user’s email, verified and active', async () => {
-      expect(await f.directory.contact(f.member.userId)).toEqual(f.member.contact);
+      expect(await fixture.directory.contact(fixture.member.userId)).toEqual(
+        fixture.member.contact,
+      );
     });
 
-    it('answers an unverified email as unverified', async () => {
-      expect(await f.directory.contact(f.unverifiedUserId)).toMatchObject({
+    it('answers an unverified user as unverified and active', async () => {
+      expect(await fixture.directory.contact(fixture.unverifiedUserId)).toMatchObject({
         emailVerified: false,
         active: true,
       });
     });
 
     it('answers a banned user as not active', async () => {
-      expect(await f.directory.contact(f.bannedUserId)).toMatchObject({ active: false });
+      expect(await fixture.directory.contact(fixture.bannedUserId)).toMatchObject({
+        active: false,
+      });
     });
 
     it('answers null for a user it doesn’t know', async () => {
-      expect(await f.directory.contact(f.unknownUserId)).toBeNull();
+      expect(await fixture.directory.contact(fixture.unknownUserId)).toBeNull();
     });
 
     it('answers true for the member’s own org', async () => {
-      expect(await f.directory.isMember(f.member.userId, f.orgId)).toBe(true);
+      expect(await fixture.directory.isMember(fixture.member.userId, fixture.orgId)).toBe(true);
     });
 
     it('answers false for an org the member isn’t in', async () => {
-      expect(await f.directory.isMember(f.member.userId, f.otherOrgId)).toBe(false);
+      expect(await fixture.directory.isMember(fixture.member.userId, fixture.otherOrgId)).toBe(
+        false,
+      );
     });
 
     it('answers false for a user it doesn’t know', async () => {
-      expect(await f.directory.isMember(f.unknownUserId, f.orgId)).toBe(false);
+      expect(await fixture.directory.isMember(fixture.unknownUserId, fixture.orgId)).toBe(false);
     });
   });
 }
