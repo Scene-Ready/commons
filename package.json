@@ -1,6 +1,6 @@
 {
   "name": "@scene-ready/commons",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract (sendEmail and notify), OIDC sign-in and claims, product analytics, feedback, the geo binding types, the auth Directory types and its contract suite, the shared theme cookie.",
   "private": true,
   "license": "UNLICENSED",
