@@ -47,7 +47,13 @@ export type StartSignInResult =
 export type FinishSignInResult =
   | { ok: true; tokens: TokenSet; returnTo: string }
   | { ok: false; reason: 'not_signed_in'; returnTo: string }
-  | { ok: false; reason: 'invalid' | 'denied' | 'unavailable' };
+  | { ok: false; reason: 'invalid' | 'denied' | 'unavailable' }
+  /**
+   * Auth sent back an OAuth error not mapped above, such as `invalid_target`.
+   * `error` is the code alone, never its description, so it is safe to log;
+   * a code outside `[a-z0-9_]{1,64}` is `unknown`.
+   */
+  | { ok: false; reason: 'refused'; error: string };
 
 export type RefreshResult =
   | { ok: true; tokens: TokenSet }
@@ -172,6 +178,14 @@ const NOT_SIGNED_IN = new Set([
   'consent_required',
   'account_selection_required',
 ]);
+
+/** An OAuth error code as auth sends it; anything else could be chosen by whoever built the URL. */
+const ERROR_CODE = /^[a-z0-9_]{1,64}$/;
+
+/** The error code to report, or `unknown` when it isn't shaped like one. */
+function errorCode(error: string): string {
+  return ERROR_CODE.test(error) ? error : 'unknown';
+}
 
 export function createOidcClient(config: OidcClientConfig): OidcClient {
   const settings = checkConfig(config);
@@ -327,6 +341,7 @@ export function createOidcClient(config: OidcClientConfig): OidcClient {
           if (error.error === 'temporarily_unavailable' || error.error === 'server_error') {
             return { ok: false, reason: 'unavailable' };
           }
+          return { ok: false, reason: 'refused', error: errorCode(error.error) };
         }
         return { ok: false, reason: 'invalid' };
       }

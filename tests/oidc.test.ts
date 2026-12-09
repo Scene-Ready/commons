@@ -93,14 +93,56 @@ describe('createOidcClient sign-in', () => {
     });
   });
 
-  it('answers a refusal of a sign-in that was not silent as invalid', async () => {
+  it("answers a refusal it does not map as refused, with auth's error code", async () => {
+    const { issuer, client } = setup();
+    issuer.nextAuthorize({ error: 'invalid_target' });
+    const { url, pending } = await start(client);
+
+    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
+      ok: false,
+      reason: 'refused',
+      error: 'invalid_target',
+    });
+  });
+
+  it('answers login_required on a sign-in that was not silent as refused', async () => {
     const { issuer, client } = setup();
     issuer.nextAuthorize({ error: 'login_required' });
     const { url, pending } = await start(client);
 
     expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
       ok: false,
-      reason: 'invalid',
+      reason: 'refused',
+      error: 'login_required',
+    });
+  });
+
+  it.each([
+    ['upper case', 'Invalid_Target'],
+    ['a space', 'invalid target'],
+    ['markup', '<script>'],
+    ['65 characters', 'a'.repeat(65)],
+  ])('reports an error code with %s as unknown', async (_, error) => {
+    const { issuer, client } = setup();
+    issuer.nextAuthorize({ error });
+    const { url, pending } = await start(client);
+
+    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
+      ok: false,
+      reason: 'refused',
+      error: 'unknown',
+    });
+  });
+
+  it('reports a 64-character error code as written', async () => {
+    const { issuer, client } = setup();
+    issuer.nextAuthorize({ error: 'a'.repeat(64) });
+    const { url, pending } = await start(client);
+
+    expect(await client.finishSignIn(await follow(issuer, url), pending)).toEqual({
+      ok: false,
+      reason: 'refused',
+      error: 'a'.repeat(64),
     });
   });
 
@@ -258,18 +300,21 @@ describe('createOidcClient sign-in', () => {
       });
     });
 
-    it('when authorize answers temporarily_unavailable', async () => {
-      const { client } = setup();
-      const { pending } = await start(client);
-      const callback = new URL(REDIRECT_URI);
-      callback.searchParams.set('error', 'temporarily_unavailable');
-      callback.searchParams.set('state', pending.state);
-      callback.searchParams.set('iss', ISSUER);
-      expect(await client.finishSignIn(callback, pending)).toEqual({
-        ok: false,
-        reason: 'unavailable',
-      });
-    });
+    it.each(['temporarily_unavailable', 'server_error'])(
+      'when authorize answers %s',
+      async (error) => {
+        const { client } = setup();
+        const { pending } = await start(client);
+        const callback = new URL(REDIRECT_URI);
+        callback.searchParams.set('error', error);
+        callback.searchParams.set('state', pending.state);
+        callback.searchParams.set('iss', ISSUER);
+        expect(await client.finishSignIn(callback, pending)).toEqual({
+          ok: false,
+          reason: 'unavailable',
+        });
+      },
+    );
 
     it('when the network fails', async () => {
       const { client } = setup({

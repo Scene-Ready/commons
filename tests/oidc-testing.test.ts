@@ -190,7 +190,7 @@ describe('createFakeIssuer', () => {
   });
 
   describe('scripted outcomes', () => {
-    it.each(['login_required', 'interaction_required', 'access_denied'] as const)(
+    it.each(['login_required', 'interaction_required', 'access_denied', 'invalid_target'])(
       'authorize refuses with %s when scripted, then issues codes again',
       async (error) => {
         const issuer = createFakeIssuer({ issuer: ISSUER });

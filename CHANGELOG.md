@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## Unreleased
+
+- `oidc`: **Breaking** for code that checks every `reason` `finishSignIn` can give: `FinishSignInResult` gains `{ ok: false, reason: 'refused', error }` (commons#93, quarters#107). An OAuth error from authorize that isn't already mapped, such as `invalid_target`, `invalid_scope`, `unauthorized_client`, or `login_required` on a sign-in that wasn't silent, was `invalid`; it is now `refused`, with auth's error code in `error`. `error` is the code alone, never `error_description` or `error_uri`, so it is safe to log; a code outside `[a-z0-9_]{1,64}` is `'unknown'`. A state mismatch, a pending sign-in that is too old or tampered, a failed token exchange and an ID token or nonce that doesn't verify stay `invalid`; `access_denied` is still `denied`, `temporarily_unavailable` and `server_error` still `unavailable`, and a silent sign-in's refusals still `not_signed_in`.
+- `oidc/testing`: `AuthorizeError` accepts any OAuth error code, so `nextAuthorize({ error: 'invalid_target' })` scripts one.
+
 ## 0.24.0 — 2026-12-09
 
 - `auth`: **Breaking** for code that implements `Directory` itself, such as notifications' `FakeDirectory`: `Directory` gains `feedback`'s three methods (auth#272, auth ADR 0010) and is now `NotificationsDirectory & FeedbackDirectory`, the methods each caller may use. A double for one caller implements that caller's interface instead; an app that only types its binding with `Directory` changes nothing. `searchOrgs(fragment)` → `OrgSummary[]` (`id`, `name`, `slug`): Shared orgs whose name contains the fragment, ignoring the case of ASCII letters and surrounding spaces, those starting with it first, then by name, at most `SEARCH_ORGS_LIMIT` (20); Personal orgs are left out, a blank fragment finds none, and `%` and `_` are plain characters. `orgMembers(organizationId)` → `OrgMember[]` (`userId`, `name`, `email`, `role`) by name, empty for an unknown org. `orgTier(organizationId, productSlug)` → the Effective entitlement Tier's slug, or `null` with no Grant, org or Product. `SEARCH_ORGS_LIMIT` is the entry point's first runtime export.
