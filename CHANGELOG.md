@@ -4,6 +4,7 @@ Grouped by entry point. Versions follow semver across the whole package.
 
 ## Unreleased
 
+- `auth/testing`: New entry point for tests (commons#89). `directoryContract(name, setup)` registers a Vitest suite for the `Directory` contract: `contact()` answers a member's exact `Contact`, an unverified user as `emailVerified: false`, a banned user as `active: false` and an unknown user as `null`; `isMember()` answers `true` for the member's own org and `false` for another org or an unknown user. `setup` runs before each test and returns a `DirectoryFixture`: the `Directory` under test and the ids it holds. auth runs it against its real entrypoint, notifications against its `FakeDirectory`. New optional peer dependency: `vitest` ^4, needed only by this entry point.
 - `notifications`: The Preferences contract records three choices notifications made when it built the entrypoint (notifications#40, notifications#48). Docs and doc comments only; no type changes. `setCategory` refuses `deliveryMode: 'digest'` on a Category with `digest: 'never'` as `invalid`. `setMute` needs a registered App only to mute it; unmuting is always accepted. A `locked` Category accepts `channels: []`, and Policy sends it by email. The contract also lists the user defaults a user who has set none gets.
 
 ## 0.22.0 — 2026-12-08

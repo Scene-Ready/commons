@@ -14,12 +14,13 @@ export default defineConfig({
         },
       },
       {
-        // The fake issuer runs in apps' tests under workerd too; analytics/worker and feedback run in Workers.
+        // The fake issuer and the Directory contract run in apps' tests under workerd too; analytics/worker and feedback run in Workers.
         plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-11-23' } })],
         test: {
           name: 'workerd',
           include: [
             'tests/oidc-testing.test.ts',
+            'tests/auth-testing.test.ts',
             'tests/analytics-worker.test.ts',
             'tests/feedback.test.ts',
           ],
