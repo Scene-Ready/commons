@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## Unreleased
+
+- `auth`: **Breaking** for code that implements `Directory` itself, such as notifications' `FakeDirectory`: `Directory` gains `feedback`'s three methods (auth#272, auth ADR 0010) and is now `NotificationsDirectory & FeedbackDirectory`, the methods each caller may use. A double for one caller implements that caller's interface instead; an app that only types its binding with `Directory` changes nothing. `searchOrgs(fragment)` → `OrgSummary[]` (`id`, `name`, `slug`): Shared orgs whose name contains the fragment, ignoring the case of ASCII letters and surrounding spaces, those starting with it first, then by name, at most `SEARCH_ORGS_LIMIT` (20); Personal orgs are left out, a blank fragment finds none, and `%` and `_` are plain characters. `orgMembers(organizationId)` → `OrgMember[]` (`userId`, `name`, `email`, `role`) by name, empty for an unknown org. `orgTier(organizationId, productSlug)` → the Effective entitlement Tier's slug, or `null` with no Grant, org or Product. `SEARCH_ORGS_LIMIT` is the entry point's first runtime export.
+- `auth/testing`: `feedbackDirectoryContract(name, setup)` checks those three methods against a `FeedbackDirectoryFixture`. `directoryContract`'s fixture now takes a `NotificationsDirectory`, so a double for notifications needs no feedback methods.
+
 ## 0.23.0 — 2026-12-08
 
 - `auth/testing`: New entry point for tests (commons#89). `directoryContract(name, setup)` registers a Vitest suite for the `Directory` contract: `contact()` answers a member's exact `Contact`, an unverified user as `emailVerified: false`, a banned user as `active: false` and an unknown user as `null`; `isMember()` answers `true` for the member's own org and `false` for another org or an unknown user. `setup` runs before each test and returns a `DirectoryFixture`: the `Directory` under test and the ids it holds. auth runs it against its real entrypoint, notifications against its `FakeDirectory`. New optional peer dependency: `vitest` ^4, needed only by this entry point. Nothing else in commons imports it; lint enforces that.

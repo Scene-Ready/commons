@@ -1,10 +1,17 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import type { Contact, Directory } from '../src/auth/index.js';
+import type {
+  Contact,
+  Directory,
+  FeedbackDirectory,
+  NotificationsDirectory,
+  OrgMember,
+  OrgSummary,
+} from '../src/auth/index.js';
 
 // Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
 
 describe('auth', () => {
-  it('types an object with contact and isMember as the Directory binding', () => {
+  it('types an object with contact and isMember as notifications’ Directory', () => {
     const contacts: Record<string, Contact> = {
       usr_1: { email: 'chief@boonefire.org', emailVerified: true, active: true },
     };
@@ -12,8 +19,24 @@ describe('auth', () => {
       contact: async (userId: string) => contacts[userId] ?? null,
       isMember: async (_userId: string, organizationId: string) => organizationId === 'org_boone',
     };
-    expectTypeOf(directory).toExtend<Directory>();
+    expectTypeOf(directory).toExtend<NotificationsDirectory>();
+    expectTypeOf(directory).not.toExtend<Directory>();
     expectTypeOf<Directory['contact']>().returns.resolves.toEqualTypeOf<Contact | null>();
     expectTypeOf<Directory['isMember']>().returns.resolves.toEqualTypeOf<boolean>();
+  });
+
+  it('types an object with searchOrgs, orgMembers and orgTier as feedback’s Directory', () => {
+    const orgs: OrgSummary[] = [{ id: 'org_ames', name: 'Ames Fire', slug: 'ames-fire' }];
+    const members: Record<string, OrgMember[]> = {
+      org_ames: [{ userId: 'usr_1', name: 'Dana Chen', email: 'chen@amesfire.org', role: 'owner' }],
+    };
+    const directory = {
+      searchOrgs: async (fragment: string) => orgs.filter((o) => o.name.includes(fragment)),
+      orgMembers: async (organizationId: string) => members[organizationId] ?? [],
+      orgTier: async (organizationId: string, productSlug: string) =>
+        organizationId === 'org_ames' && productSlug === 'platform' ? 'pro' : null,
+    };
+    expectTypeOf(directory).toExtend<FeedbackDirectory>();
+    expectTypeOf<Directory['orgTier']>().returns.resolves.toEqualTypeOf<string | null>();
   });
 });
