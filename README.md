@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types, product analytics, sending feedback, geocoding over geo, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Runs in           |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -21,6 +21,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback/react`    | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                       | browser, SSR      |
 | `@scene-ready/commons/geo`               | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result (`GeocodeBatch` for a batch) and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/auth`              | auth's `Directory` entrypoint as a caller sees it: `Directory` (`contact`, `isMember`) and `Contact`. Types only                                                                                                                                                                                                                                                                                                                                                                                                  | anywhere          |
+| `@scene-ready/commons/auth/testing`      | For tests only: `directoryContract`, the `Directory` contract as a Vitest suite that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/theme`             | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                   | anywhere          |
 
 "anywhere" means Workers, Node and browsers.
@@ -320,6 +321,30 @@ if (answer.ok)
 The whole call fails only when the batch is malformed or too big (`invalid`) or geo's provider is down (`unavailable`); otherwise each id has its own result, with the same codes as `geocode`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
+
+### Test against the Directory
+
+An app that stands in a double for auth's `Directory` runs the contract suite against it, so the double answers as auth does; auth runs the same suite against its real entrypoint. `setup` runs before each test and returns the `Directory` and the ids it was seeded with:
+
+```ts
+import { directoryContract } from '@scene-ready/commons/auth/testing';
+
+directoryContract('FakeDirectory', async () => ({
+  directory: new FakeDirectory()
+    .setUser('u-reyes', reyes)
+    .join('u-reyes', 'org-ames')
+    .setUser('u-new', { email: 'new@example.com', emailVerified: false, active: true })
+    .setUser('u-banned', { email: 'banned@example.com', emailVerified: true, active: false }),
+  member: { userId: 'u-reyes', contact: reyes }, // verified, active, in orgId
+  unverifiedUserId: 'u-new',
+  bannedUserId: 'u-banned',
+  unknownUserId: 'u-ghost',
+  orgId: 'org-ames',
+  otherOrgId: 'org-story', // an org the member isn't in
+}));
+```
+
+It needs `vitest`, an optional peer dependency of commons.
 
 ### Theme
 
