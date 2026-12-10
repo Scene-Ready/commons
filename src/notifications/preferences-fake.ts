@@ -181,6 +181,7 @@ function settingsOf(
         override: override && structuredClone(override),
         effective: clampChoice(rules, defaults.channels, override),
         locked: !rules.userCanDisable,
+        digest: rules.digest,
         requiredBy: orgIds.filter((org) => requirements.get(org)?.has(id)),
       };
     }),

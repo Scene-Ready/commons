@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.32.0 — 2026-12-10
+
+- `notifications`: **Breaking** for code that implements `Preferences` itself, such as a test double: each `CategorySettings` gains `digest`, the Manifest's `digest` rule (`never`, `allowed` or `default`), so the settings screen offers "Immediately" or "In my Digest" only where the Category can be digested (auth#306). An app that only types its binding changes nothing.
+- `notifications/testing`: `createFakePreferences` answers `digest`, and `preferencesContract` checks it.
+
 ## 0.31.0 — 2026-12-10
 
 - `notifications/testing`: `createFakePreferences()` stands in for the `NOTIFY_PREFERENCES` binding (commons#105, auth#298).
