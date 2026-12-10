@@ -6,7 +6,7 @@
  * Preferences section of `docs/contracts/notifications.md`.
  */
 
-import type { Channel, Invalid } from './notify.js';
+import type { Category, Channel, Invalid } from './notify.js';
 
 /** How one Category reaches the user: now, in their Digest, or not at all. */
 export type DeliveryMode = 'immediate' | 'digest' | 'off';
@@ -70,6 +70,8 @@ export interface CategorySettings extends CategoryLabel {
   effective: CategoryChoice;
   /** `userCanDisable: false`: no "off" choice. */
   locked: boolean;
+  /** The Manifest's `digest` rule. `never`: no "In my Digest" choice. */
+  digest: Category['digest'];
   /** The orgs, of those passed to `getSettings`, that require it. */
   requiredBy: string[];
 }

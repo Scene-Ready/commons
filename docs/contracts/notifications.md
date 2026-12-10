@@ -186,6 +186,7 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `override`: `{ channels?, deliveryMode? }` as stored, or `null`.
   - `effective`: `{ channels, deliveryMode }` after clamping.
   - `locked`: `userCanDisable: false`. The screen offers no "off". Its Channels are still the user's, `[]` included: Policy then sends it by email, the floor.
+  - `digest`: the Manifest's `digest` rule, `never`, `allowed` or `default`. The screen offers "Immediately" or "In my Digest" unless it is `never`.
   - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
 - `mutes`: `{ apps, orgs }`.
 - `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; SMS and push only with a Contact point stored in notifications.

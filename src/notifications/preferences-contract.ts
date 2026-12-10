@@ -78,6 +78,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
         override: null,
         effective: { channels: ['email'], deliveryMode: 'digest' },
         locked: false,
+        digest: 'default',
         requiredBy: [],
       });
       expect(found.get(page)).toEqual({
@@ -87,6 +88,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
         override: null,
         effective: { channels: ['email'], deliveryMode: 'immediate' },
         locked: true,
+        digest: 'never',
         requiredBy: [],
       });
     });
