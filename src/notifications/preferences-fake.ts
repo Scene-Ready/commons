@@ -1,0 +1,336 @@
+/**
+ * A fake of the notifications Worker's `Preferences` entrypoint, part of
+ * `@scene-ready/commons/notifications/testing`. It keeps every user's
+ * Preferences and every org's Requirements in memory, and checks each write as
+ * notifications does; `preferencesContract` holds it to the real entrypoint.
+ */
+
+import {
+  CHANNELS,
+  validateManifest,
+  type Category,
+  type CategoryChoice,
+  type CategoryOverride,
+  type CategorySettings,
+  type Channel,
+  type DeliveryMode,
+  type Manifest,
+  type MuteTarget,
+  type Preferences,
+  type PreferencesResult,
+  type RequirementSetting,
+  type Settings,
+  type UserDefaults,
+} from './index.js';
+
+/**
+ * The `NOTIFY_PREFERENCES` binding, with no Worker behind it. Email is the only
+ * Channel it can reach anyone on, as with a user who has stored no Contact
+ * point. It refuses no caller: notifications refuses any but auth at the
+ * binding, which a fake has none of.
+ */
+export interface FakePreferences extends Preferences {
+  /**
+   * Makes `manifest`'s Categories active, as `NOTIFY.register` does, labelled
+   * from it. A later Manifest for the same App replaces it: a Category it drops
+   * is Retired, left out of reads and refused by writes, and the choices
+   * stored for it are kept. Throws, naming every issue, for a Manifest that
+   * breaks the rules.
+   */
+  register(manifest: Manifest): this;
+  /** Makes every call reject, as when notifications can't be reached. */
+  down(): this;
+}
+
+/** A fresh fake per test, or one per test file: it keeps every user apart. */
+export function createFakePreferences(): FakePreferences {
+  const registry = new Map<string, Manifest>();
+  const users = new Map<string, StoredUser>();
+  const requirements = new Map<string, Set<string>>();
+  let isDown = false;
+
+  const user = (id: string): StoredUser => {
+    let found = users.get(id);
+    if (!found) {
+      found = { defaults: {}, overrides: new Map(), mutedApps: new Set(), mutedOrgs: new Set() };
+      users.set(id, found);
+    }
+    return found;
+  };
+  const rulesOf = (id: unknown): Category | null => activeRules(registry, id);
+  const reachable = async () => {
+    if (isDown) throw new Error('notifications is unreachable');
+  };
+
+  const fake: FakePreferences = {
+    register(manifest) {
+      const checked = validateManifest(manifest);
+      if (!checked.ok) {
+        throw new Error(
+          `Manifest refused, ${checked.issues.length} issues: ${checked.issues.join('; ')}`,
+        );
+      }
+      registry.set(checked.manifest.app, checked.manifest);
+      return this;
+    },
+    down() {
+      isDown = true;
+      return this;
+    },
+    async getSettings(userId, orgIds) {
+      await reachable();
+      return settingsOf(registry, user(userId), orgIds, requirements);
+    },
+    async setDefaults(userId, patch) {
+      await reachable();
+      const issues = idIssues({ userId });
+      if (!isRecord(patch)) issues.push('the patch must be an object');
+      else issues.push(...defaultsIssues(patch));
+      if (issues.length) return invalid(issues);
+      Object.assign(user(userId).defaults, structuredClone(patch));
+      return OK;
+    },
+    async setCategory(userId, category, override) {
+      await reachable();
+      const issues = idIssues({ userId });
+      const rules = rulesOf(category);
+      if (!rules) return issues.length ? invalid(issues) : UNKNOWN_CATEGORY;
+      if (override !== null) issues.push(...overrideIssues(override, rules, category));
+      if (issues.length) return invalid(issues);
+      const { overrides } = user(userId);
+      if (override === null) overrides.delete(category);
+      else overrides.set(category, cleanOverride(override));
+      return OK;
+    },
+    async setMute(userId, target, muted) {
+      await reachable();
+      const issues = idIssues({ userId });
+      issues.push(...muteIssues(target, muted));
+      if (!issues.length && target.kind === 'app' && muted && !registry.has(target.target)) {
+        issues.push(`${target.target} has never registered`);
+      }
+      if (issues.length) return invalid(issues);
+      const { mutedApps, mutedOrgs } = user(userId);
+      const set = target.kind === 'app' ? mutedApps : mutedOrgs;
+      if (muted) set.add(target.target);
+      else set.delete(target.target);
+      return OK;
+    },
+    async setRequirement(actorUserId, orgId, category, required) {
+      await reachable();
+      const issues = idIssues({ actorUserId, orgId });
+      if (typeof required !== 'boolean') issues.push('required must be true or false');
+      if (!rulesOf(category)) return issues.length ? invalid(issues) : UNKNOWN_CATEGORY;
+      if (issues.length) return invalid(issues);
+      const set = requirements.get(orgId) ?? new Set<string>();
+      if (required) set.add(category);
+      else set.delete(category);
+      requirements.set(orgId, set);
+      return OK;
+    },
+    async listRequirements(orgId) {
+      await reachable();
+      const required = requirements.get(orgId) ?? new Set<string>();
+      return [...registry.values()].map((manifest) => ({
+        app: manifest.app,
+        categories: Object.entries(manifest.categories).map(([key, rules]): RequirementSetting => ({
+          ...labelOf(`${manifest.app}.${key}`, rules),
+          required: required.has(`${manifest.app}.${key}`),
+        })),
+      }));
+    },
+  };
+  return fake;
+}
+
+interface StoredUser {
+  defaults: Partial<UserDefaults>;
+  overrides: Map<string, CategoryOverride>;
+  mutedApps: Set<string>;
+  mutedOrgs: Set<string>;
+}
+
+/** Where anyone can be reached: email only, as for a user with no Contact point stored. */
+const REACHABLE: readonly Channel[] = ['email'];
+
+/** What a user who has set nothing reads: the contract's documented defaults. */
+const DEFAULT_USER_DEFAULTS: UserDefaults = {
+  channels: [...CHANNELS],
+  quietHours: null,
+  timeZone: 'America/Chicago',
+  digest: { at: { kind: 'time', time: '07:00' }, via: 'email' },
+  highBreaksQuiet: true,
+};
+
+/** The whole settings tab of one user, as notifications reads it. */
+function settingsOf(
+  registry: Map<string, Manifest>,
+  stored: StoredUser,
+  orgIds: string[],
+  requirements: Map<string, Set<string>>,
+): Settings {
+  const defaults = structuredClone({ ...DEFAULT_USER_DEFAULTS, ...stored.defaults });
+  const apps = [...registry.values()].map((manifest) => ({
+    app: manifest.app,
+    categories: Object.entries(manifest.categories).map(([key, rules]): CategorySettings => {
+      const id = `${manifest.app}.${key}`;
+      const override = stored.overrides.get(id) ?? null;
+      return {
+        ...labelOf(id, rules),
+        channels: rules.allowed.filter((c) => REACHABLE.includes(c)),
+        override: override && structuredClone(override),
+        effective: clampChoice(rules, defaults.channels, override),
+        locked: !rules.userCanDisable,
+        requiredBy: orgIds.filter((org) => requirements.get(org)?.has(id)),
+      };
+    }),
+  }));
+  const mutes = { apps: [...stored.mutedApps], orgs: [...stored.mutedOrgs] };
+  return { defaults, apps, mutes, reachable: [...REACHABLE] };
+}
+
+function labelOf(id: string, { label, description }: Category) {
+  return description === undefined ? { id, label } : { id, label, description };
+}
+
+/** The Channels and Delivery mode that apply, as notifications clamps a stored override. */
+function clampChoice(
+  rules: Category,
+  userChannels: Channel[],
+  override: CategoryOverride | null,
+): CategoryChoice {
+  const channels =
+    override?.channels !== undefined
+      ? override.channels.filter((c) => rules.allowed.includes(c))
+      : rules.default.filter((c) => userChannels.includes(c));
+  const fallback: DeliveryMode = rules.digest === 'default' ? 'digest' : 'immediate';
+  let deliveryMode = override?.deliveryMode ?? fallback;
+  if (deliveryMode === 'off' && !rules.userCanDisable) deliveryMode = fallback;
+  if (deliveryMode === 'digest' && rules.digest === 'never') deliveryMode = fallback;
+  return { channels, deliveryMode };
+}
+
+/** The rules of an active Category, the full `<app>.<key>`, or null. */
+function activeRules(registry: Map<string, Manifest>, id: unknown): Category | null {
+  if (typeof id !== 'string') return null;
+  const dot = id.indexOf('.');
+  if (dot < 1) return null;
+  const manifest = registry.get(id.slice(0, dot));
+  const key = id.slice(dot + 1);
+  return manifest && Object.hasOwn(manifest.categories, key) ? manifest.categories[key]! : null;
+}
+
+function overrideIssues(override: unknown, rules: Category, id: string): string[] {
+  if (!isRecord(override)) return ['the override must be an object or null'];
+  const issues: string[] = [];
+  const { channels, deliveryMode } = override;
+  if (channels !== undefined) {
+    if (!Array.isArray(channels) || !channels.every(isChannel)) {
+      issues.push('channels must be a list of Channels');
+    } else {
+      for (const c of channels)
+        if (!rules.allowed.includes(c)) issues.push(`${c} is not allowed for ${id}`);
+    }
+  }
+  if (deliveryMode !== undefined) {
+    if (!isDeliveryMode(deliveryMode)) issues.push('deliveryMode must be immediate, digest or off');
+    else if (deliveryMode === 'off' && !rules.userCanDisable)
+      issues.push(`${id} may not be turned off`);
+    else if (deliveryMode === 'digest' && rules.digest === 'never')
+      issues.push(`${id} is never digested`);
+  }
+  for (const field of Object.keys(override)) {
+    if (field !== 'channels' && field !== 'deliveryMode')
+      issues.push(`${field} is not an override field`);
+  }
+  return issues;
+}
+
+function cleanOverride(override: CategoryOverride): CategoryOverride {
+  const clean: CategoryOverride = {};
+  if (override.channels !== undefined) clean.channels = [...new Set(override.channels)];
+  if (override.deliveryMode !== undefined) clean.deliveryMode = override.deliveryMode;
+  return clean;
+}
+
+function muteIssues(target: MuteTarget, muted: unknown): string[] {
+  const issues: string[] = [];
+  const { kind, target: name } = isRecord(target) ? target : ({} as Record<string, unknown>);
+  if (kind !== 'app' && kind !== 'org') issues.push("kind must be 'app' or 'org'");
+  if (typeof name !== 'string' || name === '') issues.push('target must be a non-empty string');
+  if (typeof muted !== 'boolean') issues.push('muted must be true or false');
+  return issues;
+}
+
+/** Checks each user default a patch gives, as notifications does. */
+const DEFAULT_CHECKS: { [K in keyof UserDefaults]: [(value: unknown) => boolean, string] } = {
+  channels: [(v) => Array.isArray(v) && v.every(isChannel), 'channels must be a list of Channels'],
+  quietHours: [
+    (v) => v === null || (isRecord(v) && isTime(v.start) && isTime(v.end)),
+    'quietHours must be null or { start, end } as HH:MM',
+  ],
+  timeZone: [isTimeZone, 'timeZone must be an IANA time zone'],
+  digest: [
+    isDigestSchedule,
+    "digest must be { at: { kind: 'time', time: HH:MM } or { kind: 'rollover', orgId }, via: email or push }",
+  ],
+  highBreaksQuiet: [(v) => typeof v === 'boolean', 'highBreaksQuiet must be true or false'],
+};
+
+function defaultsIssues(patch: Record<string, unknown>): string[] {
+  const issues: string[] = [];
+  for (const [field, value] of Object.entries(patch)) {
+    if (!Object.hasOwn(DEFAULT_CHECKS, field)) issues.push(`${field} is not a user default`);
+    else if (value !== undefined) {
+      const [ok, issue] = DEFAULT_CHECKS[field as keyof UserDefaults];
+      if (!ok(value)) issues.push(issue);
+    }
+  }
+  return issues;
+}
+
+function isDigestSchedule(value: unknown): boolean {
+  if (!isRecord(value) || !isRecord(value.at)) return false;
+  const { at, via } = value;
+  const atOk =
+    (at.kind === 'time' && isTime(at.time)) ||
+    (at.kind === 'rollover' && typeof at.orgId === 'string' && at.orgId !== '');
+  return atOk && (via === 'email' || via === 'push');
+}
+
+function isTime(value: unknown): boolean {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+function isTimeZone(value: unknown): boolean {
+  if (typeof value !== 'string' || value === '') return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isChannel(value: unknown): value is Channel {
+  return typeof value === 'string' && (CHANNELS as readonly string[]).includes(value);
+}
+
+function isDeliveryMode(value: unknown): value is DeliveryMode {
+  return value === 'immediate' || value === 'digest' || value === 'off';
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** An issue for each id that is not a non-empty string: typed by nothing over RPC. */
+function idIssues(ids: Record<string, unknown>): string[] {
+  return Object.entries(ids)
+    .filter(([, v]) => typeof v !== 'string' || v === '')
+    .map(([name]) => `${name} must be a non-empty string`);
+}
+
+const OK: PreferencesResult = { ok: true };
+const UNKNOWN_CATEGORY: PreferencesResult = { ok: false, reason: 'unknown_category' };
+const invalid = (issues: string[]): PreferencesResult => ({ ok: false, reason: 'invalid', issues });

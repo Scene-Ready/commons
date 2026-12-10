@@ -2,6 +2,16 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.31.0 — 2026-12-10
+
+- `notifications/testing`: `createFakePreferences()` stands in for the `NOTIFY_PREFERENCES` binding (commons#105, auth#298).
+  - It stores defaults, Category overrides, Mutes and Requirements in memory.
+  - It checks every write as notifications does, against the Categories made active by `register(manifest)`. A later Manifest for the same App retires the Categories it drops, and keeps the choices stored for them.
+  - `getSettings` reads them back with the documented defaults, clamped choices and `requiredBy`. Email is the only Channel it reaches anyone on.
+  - `down()` makes every call reject. It refuses no caller: notifications refuses any but auth at the binding.
+
+  `preferencesContract(name, setup)` registers a Vitest suite for what any `Preferences` must answer: a new user's settings, overrides and clearing them, Mutes, Requirements, defaults, and `invalid` and `unknown_category`. `setup` returns a `PreferencesFixture`: the `Preferences`, a `register` that makes a Manifest's Categories active, and the App. commons runs it against the fake; notifications will run it against its real entrypoint. Needs `vitest`.
+
 ## 0.30.0 — 2026-12-10
 
 - `geo`: Bulk geocoding jobs (geo#32, geo ADR 0005). New interface `GeoJobs`, the jobs half of the `GEO` binding: type `env.GEO` as `GeoBinding & GeoJobs` to use it. `startJob({ key, kind, items })` takes up to `GEO_JOB_MAX` (10,000) forward or reverse lookups keyed by your own ids and answers a `GeocodeJob` (`id`, `kind`, `status` `running` or `done`, `count`, `completed`, `totals` per `Outcome`); a second call with the same key answers the job the first started. `job(id)` answers its progress, and `jobResults(id, cursor?)` a done job's results a page (`JobResultsPage`) at a time, with `geocodeMany`'s per-item codes. Results are kept 7 days. New constant `GEO_JOB_MAX`, function `isJobKey` (1–64 letters, digits, `-` or `_`) and types `JobRequest`, `GeocodeJob`, `JobResultsPage` and `Outcome`. `GeoBinding` is unchanged, so `createFakeGeo` and apps' own doubles need no change.

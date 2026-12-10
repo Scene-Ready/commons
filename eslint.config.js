@@ -19,6 +19,8 @@ export default tseslint.config(
       'src/analytics/testing.ts',
       'src/auth/testing.ts',
       'src/notifications/testing.ts',
+      'src/notifications/preferences-fake.ts',
+      'src/notifications/preferences-contract.ts',
       'src/geo/testing.ts',
     ],
     rules: {
@@ -38,6 +40,8 @@ export default tseslint.config(
                 '**/auth/testing.*',
                 '**/notifications/testing',
                 '**/notifications/testing.*',
+                '**/notifications/preferences-fake*',
+                '**/notifications/preferences-contract*',
                 '**/geo/testing',
                 '**/geo/testing.*',
               ],

@@ -9,7 +9,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/outbox`                | The publisher's transactional outbox on D1: `outboxStatements`, `sendPending`, `sweepOutbox`, `resendRejected`, `listRejected`, `listStuck`                                                                                                                                                                                                                                                                                                                                                                       | Workers           |
 | `@scene-ready/commons/qr`                    | Branded QR codes as data or a standalone SVG string (`brandedQrSvg`)                                                                                                                                                                                                                                                                                                                                                                                                                                              | anywhere          |
 | `@scene-ready/commons/notifications`         | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`; `notify()` under the user's Preferences, by the Categories in the App's Manifest (`defineNotifications`, `notify`, `register`, `validateManifest`, `validateNotifyInput`, `manifestHash`); the types of the `Preferences` entrypoint auth's settings screen calls (`Preferences`, `Settings`). Standard: [`docs/contracts/notifications.md`](docs/contracts/notifications.md) | anywhere          |
-| `@scene-ready/commons/notifications/testing` | For tests only: `createFakeNotify`, a fake `NOTIFY` binding that validates as notifications does, records the emails and Notifications it accepted, and answers `suppressed` or `send_failed` for addresses you choose; `notifyContract`, the `Notify` contract as a Vitest suite that notifications runs against its real entrypoint. Needs `vitest`                                                                                                                                                             | anywhere          |
+| `@scene-ready/commons/notifications/testing` | For tests only: `createFakeNotify`, a fake `NOTIFY` binding that validates as notifications does, records the emails and Notifications it accepted, and answers `suppressed` or `send_failed` for addresses you choose; `notifyContract`, the `Notify` contract as a Vitest suite that notifications runs against its real entrypoint. `createFakePreferences` and `preferencesContract`, the same for the `Preferences` entrypoint auth's settings screens call. Needs `vitest`                                  | anywhere          |
 | `@scene-ready/commons/qr/react`              | `<QrCode>` for React apps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | browser, SSR      |
 | `@scene-ready/commons/oidc`                  | The client apps use with auth: `createOidcClient` for sign-in (`startSignIn`, `finishSignIn`), `refresh`, `isExpiring`, `userInfo`, `setActiveOrganization`, sign-out (`endSessionUrl`, `revoke`), `verifyAccessToken` for the app's API, `clientCredentialsToken` for app-to-app calls (with `audience`, a JWT for another app's API; without, the opaque token auth's own app-to-app routes take); re-exports `oidc/claims` and `oidc/follow`. Server-side only: it holds the client secret                     | Workers, Node     |
 | `@scene-ready/commons/oidc/claims`           | The claims auth issues, typed (`Identity`, `Organization`, `Entitlements`, `TokenSet`), `parseIdentity` for an ID token payload or userinfo, including the analytics consent level, and `parseConsentLevel` to read back a level the app stored                                                                                                                                                                                                                                                                   | anywhere          |
@@ -405,6 +405,34 @@ notifyContract('my Notify double', async () => ({
   deliverable: 'reyes@example.com',
   suppressed: 'bounced@example.com', // lower case
   failing: 'refused@example.com',
+}));
+```
+
+### Test against Preferences
+
+auth's settings screens call notifications' `Preferences` entrypoint over `NOTIFY_PREFERENCES`. Pass `createFakePreferences()` there instead. `register(manifest)` makes a Manifest's Categories active, as `NOTIFY.register` does. The fake then stores and checks every write as notifications does, and reads the same settings back:
+
+```ts
+import { createFakePreferences } from '@scene-ready/commons/notifications/testing';
+
+const prefs = createFakePreferences().register(platformManifest);
+await prefs.setCategory('usr_reyes', 'platform.shift_trade', { deliveryMode: 'off' });
+expect(
+  (await prefs.getSettings('usr_reyes', [])).apps[0]?.categories[0]?.effective.deliveryMode,
+).toBe('off');
+```
+
+Email is the only Channel it reaches anyone on. A later Manifest for the same App retires the Categories it drops, and keeps the choices stored for them. `down()` makes every call reject, as when notifications can't be reached.
+
+notifications runs `preferencesContract` against its real entrypoint, and commons runs it against the fake. `setup` returns the `Preferences`, a `register` that makes a Manifest's Categories active, and the App the suite registers for:
+
+```ts
+import { preferencesContract } from '@scene-ready/commons/notifications/testing';
+
+preferencesContract('my Preferences double', async () => ({
+  preferences: myDouble, // as auth binds it
+  register: async (manifest) => myRegistry.register(manifest),
+  app: 'platform',
 }));
 ```
 
