@@ -9,13 +9,14 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
-import type {
-  Contact,
-  DirectoryUser,
-  FeedbackDirectory,
-  NotificationsDirectory,
-  OrgMember,
-  OrgSummary,
+import {
+  EXISTING_IDS_LIMIT,
+  type Contact,
+  type DirectoryUser,
+  type FeedbackDirectory,
+  type NotificationsDirectory,
+  type OrgMember,
+  type OrgSummary,
 } from './index.js';
 
 /** The users and orgs a `Directory` under test must hold, however it was seeded. */
@@ -119,12 +120,14 @@ export interface FeedbackDirectoryFixture {
   unverifiedEmail: string;
   /** An email no user has. */
   unknownEmail: string;
+  /** auth knows no such user: one deleted, or never created. */
+  unknownUserId: string;
 }
 
 /**
  * Registers a `describe` block that checks `feedback`'s methods,
- * `searchOrgs()`, `orgMembers()` and `orgTier()`, against the fixture
- * `setup` returns. `setup` runs before each test.
+ * `searchOrgs()`, `orgMembers()`, `orgTier()`, `userByEmail()` and
+ * `existing()`, against the fixture `setup` returns. `setup` runs before each test.
  */
 export function feedbackDirectoryContract(
   name: string,
@@ -215,5 +218,93 @@ export function feedbackDirectoryContract(
     it('answers null for an email no user has', async () => {
       expect(await fixture.directory.userByEmail(fixture.unknownEmail)).toBeNull();
     });
+
+    it('answers which users and orgs exist, in the order given, banned users included', async () => {
+      expect(
+        await fixture.directory.existing({
+          userIds: [
+            fixture.unknownUserId,
+            fixture.bannedSender.user.userId,
+            fixture.sender.user.userId,
+          ],
+          organizationIds: [fixture.containing.id, fixture.unknownOrgId, fixture.personalOrgId],
+        }),
+      ).toEqual({
+        userIds: [fixture.bannedSender.user.userId, fixture.sender.user.userId],
+        organizationIds: [fixture.containing.id, fixture.personalOrgId],
+      });
+    });
+
+    it('lists an id given twice once', async () => {
+      expect(
+        await fixture.directory.existing({
+          userIds: [fixture.sender.user.userId, fixture.sender.user.userId],
+          organizationIds: [fixture.startingWith.id, fixture.startingWith.id],
+        }),
+      ).toEqual({
+        userIds: [fixture.sender.user.userId],
+        organizationIds: [fixture.startingWith.id],
+      });
+    });
+
+    it('answers empty lists for empty lists', async () => {
+      expect(await fixture.directory.existing({ userIds: [], organizationIds: [] })).toEqual({
+        userIds: [],
+        organizationIds: [],
+      });
+    });
+
+    it(`checks ${EXISTING_IDS_LIMIT} ids of each kind in one call`, async () => {
+      const userIds = padTo(
+        EXISTING_IDS_LIMIT,
+        [fixture.sender.user.userId],
+        fixture.unknownUserId,
+      );
+      const organizationIds = padTo(
+        EXISTING_IDS_LIMIT,
+        [fixture.startingWith.id, fixture.personalOrgId],
+        fixture.unknownOrgId,
+      );
+      expect(await fixture.directory.existing({ userIds, organizationIds })).toEqual({
+        userIds: [fixture.sender.user.userId],
+        organizationIds: [fixture.startingWith.id, fixture.personalOrgId],
+      });
+    });
+
+    it(`refuses more than ${EXISTING_IDS_LIMIT} ids of either kind`, async () => {
+      const tooMany = (unknown: string) => padTo(EXISTING_IDS_LIMIT + 1, [], unknown);
+      expect(
+        await settles(
+          fixture.directory.existing({
+            userIds: tooMany(fixture.unknownUserId),
+            organizationIds: [],
+          }),
+        ),
+      ).toBe('rejected');
+      expect(
+        await settles(
+          fixture.directory.existing({
+            userIds: [],
+            organizationIds: tooMany(fixture.unknownOrgId),
+          }),
+        ),
+      ).toBe('rejected');
+    });
   });
+}
+
+/** `ids`, then distinct ids made from `unknown`, `length` in all. */
+function padTo(length: number, ids: string[], unknown: string): string[] {
+  return [...ids, ...Array.from({ length: length - ids.length }, (_, i) => `${unknown}-${i}`)];
+}
+
+/**
+ * How a call settles. Settled with `then`: `expect(...).rejects` on an RPC
+ * promise leaves a pipelined copy of the rejection unhandled.
+ */
+function settles(call: Promise<unknown>): Promise<'fulfilled' | 'rejected'> {
+  return call.then(
+    () => 'fulfilled',
+    () => 'rejected',
+  );
 }

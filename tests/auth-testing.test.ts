@@ -1,4 +1,5 @@
 import {
+  EXISTING_IDS_LIMIT,
   SEARCH_ORGS_LIMIT,
   type Contact,
   type DirectoryUser,
@@ -88,6 +89,17 @@ const feedbackDirectory: FeedbackDirectory = {
     const wanted = email.trim().toLowerCase();
     return users.find((u) => u.emailVerified && u.email === wanted)?.user ?? null;
   },
+  existing: async ({ userIds, organizationIds }) => {
+    if (userIds.length > EXISTING_IDS_LIMIT || organizationIds.length > EXISTING_IDS_LIMIT) {
+      throw new RangeError(`existing takes at most ${EXISTING_IDS_LIMIT} ids of each kind`);
+    }
+    const userIdsHeld = new Set(users.map((u) => u.user.userId));
+    const orgIdsHeld = new Set(orgs.map((o) => o.id));
+    return {
+      userIds: [...new Set(userIds)].filter((id) => userIdsHeld.has(id)),
+      organizationIds: [...new Set(organizationIds)].filter((id) => orgIdsHeld.has(id)),
+    };
+  },
 };
 
 feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
@@ -105,4 +117,5 @@ feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
   bannedSender: { email: 'park@storyrescue.org', user: banned },
   unverifiedEmail: 'new@amesfire.org',
   unknownEmail: 'ghost@amesfire.org',
+  unknownUserId: 'usr_ghost',
 }));

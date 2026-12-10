@@ -3,8 +3,8 @@
  * Types only: nothing here calls auth. auth reads the caller from `props.app`
  * on the binding and allows each method to its own Apps (auth ADR 0010):
  * `notifications` may call `contact` and `isMember`; `feedback` may call
- * `searchOrgs`, `orgMembers`, `orgTier` and `userByEmail`. Any other call is
- * refused.
+ * `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and `existing`. Any
+ * other call is refused.
  */
 
 /** What auth knows about reaching a user by email. */
@@ -53,6 +53,15 @@ export interface DirectoryUser {
 /** The most Organizations one `searchOrgs` call returns. */
 export const SEARCH_ORGS_LIMIT = 20;
 
+/** User ids and Organization ids: what `existing` is asked about, and what it answers. */
+export interface DirectoryIds {
+  userIds: string[];
+  organizationIds: string[];
+}
+
+/** The most ids of each kind one `existing` call takes. */
+export const EXISTING_IDS_LIMIT = 500;
+
 /** The methods `notifications` may call. */
 export interface NotificationsDirectory {
   /** `null` when auth knows no such user. */
@@ -85,6 +94,14 @@ export interface FeedbackDirectory {
    * found like any other.
    */
   userByEmail(email: string): Promise<DirectoryUser | null>;
+  /**
+   * Which of the users and Organizations still exist: each list's ids that
+   * auth holds, in the order given, each once. Exists means the row is
+   * present: a banned user exists, whatever the ban; only a deleted user or
+   * Organization is missing. Rejects, reading nothing, when either list holds
+   * more than `EXISTING_IDS_LIMIT` ids.
+   */
+  existing(ids: DirectoryIds): Promise<DirectoryIds>;
 }
 
 /** auth's `Directory` entrypoint: every method, whoever may call it. */
