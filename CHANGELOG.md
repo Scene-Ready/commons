@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.28.0 — 2026-12-09
+
+- `auth`: **Breaking** for code that implements `FeedbackDirectory` or `Directory` itself, such as a test double: `FeedbackDirectory` gains `existing({ userIds, organizationIds })` → `DirectoryIds` (auth#274, auth ADR 0010), for feedback's nightly check of which users and Organizations still exist. It answers each list's ids that auth holds, in the order given, each once. Exists means the row is present: a banned user exists, whatever the ban; only a deleted user or Organization is missing. More than `EXISTING_IDS_LIMIT` (500) ids in either list rejects, and nothing is read. New type `DirectoryIds` and constant `EXISTING_IDS_LIMIT`. An app that only types its binding changes nothing.
+- `auth/testing`: **Breaking** for callers of `feedbackDirectoryContract`: `FeedbackDirectoryFixture` gains `unknownUserId`, and the suite checks `existing` against the fixture's users and orgs, with 500 ids of each kind and with 501.
+
 ## 0.27.0 — 2026-12-09
 
 - `auth`: **Breaking** for code that implements `FeedbackDirectory` or `Directory` itself, such as a test double: `FeedbackDirectory` gains `userByEmail(email)` → `DirectoryUser | null` (auth#273, auth ADR 0010), for feedback to match an email sender to a user. It matches the user's current email exactly, ignoring case and surrounding spaces, and only when that email is verified: an unverified match is `null`, like no match. A banned user is found like any other. New types `DirectoryUser` (`userId`, `name`, `orgs`) and `OrgMembership` (`id`, `name`, `role`): every Organization the user is a member of, Personal included, by name, and empty for none. An app that only types its binding changes nothing.
