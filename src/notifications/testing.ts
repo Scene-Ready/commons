@@ -1,9 +1,10 @@
 /**
- * `@scene-ready/commons/notifications/testing`: a fake of the notifications
- * Worker's `Notify` entrypoint, for apps' tests, and the `Notify` contract as a
- * Vitest suite. Pass the fake where the app would use its `NOTIFY` binding;
- * notifications runs the suite against its real entrypoint, and commons against
- * the fake, so the two can't drift.
+ * `@scene-ready/commons/notifications/testing`: fakes of the notifications
+ * Worker's `Notify` and `Preferences` entrypoints, for apps' tests, and each
+ * one's contract as a Vitest suite. Pass a fake where the app would use its
+ * `NOTIFY` or `NOTIFY_PREFERENCES` binding; notifications runs each suite
+ * against its real entrypoint, and commons against the fake, so the two can't
+ * drift.
  *
  * Needs `vitest` (an optional peer dependency). Not part of the production
  * export: nothing in `notifications` imports it.
@@ -26,6 +27,9 @@ import {
   type RegisterResult,
   type SendResult,
 } from './index.js';
+
+export { createFakePreferences, type FakePreferences } from './preferences-fake.js';
+export { preferencesContract, type PreferencesFixture } from './preferences-contract.js';
 
 export interface FakeNotifyOptions {
   /** The App on the binding, its `props.app`: `register` refuses a Manifest that names another. */
