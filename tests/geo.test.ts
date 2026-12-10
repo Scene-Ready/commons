@@ -1,16 +1,24 @@
-import { describe, expectTypeOf, it } from 'vitest';
-import type {
-  GeoBinding,
-  GeocodeBatch,
-  GeocodeManyRequest,
-  GeocodeRequest,
-  GeocodeResult,
-  Result,
-  ReverseGeocodeRequest,
-  ReverseManyRequest,
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import {
+  GEO_BATCH_MAX,
+  GEO_JOB_MAX,
+  isJobKey,
+  type GeoBinding,
+  type GeoJobs,
+  type GeocodeJob,
+  type JobRequest,
+  type JobResultsPage,
+  type Outcome,
+  type GeocodeBatch,
+  type GeocodeManyRequest,
+  type GeocodeRequest,
+  type GeocodeResult,
+  type Result,
+  type ReverseGeocodeRequest,
+  type ReverseManyRequest,
 } from '../src/geo/index.js';
 
-// Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
+// Mostly types: those checks run at typecheck, so `npm run typecheck` is the real test.
 
 const boone: GeocodeResult = {
   latitude: 42.0597,
@@ -59,5 +67,52 @@ describe('geo', () => {
       Record<string, ReverseGeocodeRequest>
     >();
     expectTypeOf<GeocodeBatch['station-1']>().toEqualTypeOf<Result<GeocodeResult>>();
+  });
+});
+
+describe('geo jobs', () => {
+  it('types an object with startJob, job and jobResults as the jobs half of GEO', () => {
+    const job: GeocodeJob = {
+      id: 'platform-import-1',
+      kind: 'forward',
+      status: 'running',
+      count: 2500,
+      completed: 1000,
+      totals: { ok: 990, not_found: 10 },
+    };
+    const GEO = {
+      startJob: async (request: JobRequest): Promise<Result<GeocodeJob>> =>
+        request.key ? { ok: true, value: job } : { ok: false, code: 'invalid', message: 'no key' },
+      job: async (id: string): Promise<Result<GeocodeJob>> =>
+        id === job.id
+          ? { ok: true, value: job }
+          : { ok: false, code: 'not_found', message: 'no job' },
+      jobResults: async (): Promise<Result<JobResultsPage>> => ({
+        ok: true,
+        value: { items: { 'row-2': { ok: true, value: boone } }, cursor: null },
+      }),
+    };
+    expectTypeOf(GEO).toExtend<GeoJobs>();
+    expectTypeOf<GeoJobs['jobResults']>().parameters.toEqualTypeOf<
+      [id: string, cursor?: string | null]
+    >();
+    expectTypeOf<JobResultsPage['items']>().toEqualTypeOf<GeocodeBatch>();
+  });
+
+  it('takes forward or reverse items, matched to the kind', () => {
+    expectTypeOf<Extract<JobRequest, { kind: 'forward' }>['items']>().toEqualTypeOf<
+      Record<string, GeocodeRequest>
+    >();
+    expectTypeOf<Extract<JobRequest, { kind: 'reverse' }>['items']>().toEqualTypeOf<
+      Record<string, ReverseGeocodeRequest>
+    >();
+    expectTypeOf<GeocodeJob['totals']>().toEqualTypeOf<Partial<Record<Outcome, number>>>();
+  });
+
+  it('caps a job above the batch cap and keys it by 1–64 letters, digits, - or _', () => {
+    expect(GEO_JOB_MAX).toBeGreaterThan(GEO_BATCH_MAX);
+    for (const key of ['a', 'import-2026_12', 'x'.repeat(64)]) expect(isJobKey(key)).toBe(true);
+    for (const key of ['', 'x'.repeat(65), 'has space', 'slash/key', 'ünï', 7, null])
+      expect(isJobKey(key)).toBe(false);
   });
 });
