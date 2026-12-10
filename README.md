@@ -20,7 +20,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics/worker`      | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                                           | Workers, browsers |
 | `@scene-ready/commons/feedback`              | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                                             | anywhere          |
 | `@scene-ready/commons/feedback/react`        | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                       | browser, SSR      |
-| `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result (`GeocodeBatch` for a batch) and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                                                | anywhere          |
+| `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), `GeoJobs` (`startJob`, `job`, `jobResults`) for bulk lookups, the request, result (`GeocodeBatch` for a batch, `GeocodeJob` for a job) and error types, `GEO_BATCH_MAX`, `GEO_JOB_MAX` and `isJobKey`                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, and records its calls; `geoContract`, the `Geo` contract as a Vitest suite that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                          | anywhere          |
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`                                                                                                                          | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods) and `feedbackDirectoryContract` (feedback's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                           | anywhere          |
@@ -306,7 +306,7 @@ if (found.ok) save(found.value.latitude, found.value.longitude, found.value.accu
 const near = await env.GEO.reverse({ latitude: 42.0597, longitude: -93.8802 });
 ```
 
-For an import or a backfill, `geocodeMany` and `reverseMany` take up to `GEO_BATCH_MAX` (100) lookups keyed by your own ids, and answer under the same keys. Split a bigger job into batches yourself; geo answers an over-cap batch `invalid` without looking anything up:
+For an import or a backfill, `geocodeMany` and `reverseMany` take up to `GEO_BATCH_MAX` (100) lookups keyed by your own ids, and answer under the same keys. Geo answers an over-cap batch `invalid` without looking anything up; for more, use a job (below):
 
 ```ts
 import { GEO_BATCH_MAX, type GeocodeRequest } from '@scene-ready/commons/geo';
@@ -321,6 +321,26 @@ if (answer.ok)
 ```
 
 The whole call fails only when the batch is malformed or too big (`invalid`) or geo's provider is down (`unavailable`); otherwise each id has its own result, with the same codes as `geocode`.
+
+For more than `GEO_BATCH_MAX`, start a job: up to `GEO_JOB_MAX` (10,000) lookups of one kind, looked up in the background. Type the binding `GeoBinding & GeoJobs`. Name the job with your own key (1–64 letters, digits, `-` or `_`, see `isJobKey`) and keep it with your import, so a retried `startJob` answers the job the first call started instead of paying for another. Poll `job(id)` from your own Workflow, a cron or the import screen; once it is `done`, read `jobResults` a page at a time:
+
+```ts
+import type { GeoBinding, GeoJobs } from '@scene-ready/commons/geo';
+
+const geo = env.GEO as GeoBinding & GeoJobs;
+const started = await geo.startJob({ key: importId, kind: 'forward', items });
+if (!started.ok) return; // `invalid`: fix the request; `unavailable`: try later
+// later, until job(id) answers status 'done':
+let cursor: string | null | undefined;
+do {
+  const page = await geo.jobResults(started.value.id, cursor);
+  if (!page.ok) break; // `unavailable` while it runs: try later
+  for (const [id, found] of Object.entries(page.value.items)) if (found.ok) save(id, found.value);
+  cursor = page.value.cursor;
+} while (cursor);
+```
+
+Each item answers with `geocodeMany`'s codes; geo retries its provider for a while, then answers `unavailable` for the items it couldn't reach, so resubmit those. Results are kept 7 days, then the job answers `not_found`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
 
