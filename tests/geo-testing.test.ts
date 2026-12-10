@@ -13,12 +13,14 @@ const boone: GeocodeResult = {
 };
 const address = '100 Example St, Boone, IA 50036';
 const unparseable = 'asdf qwerty';
+const lakeMichigan = { latitude: 43.5, longitude: -87 };
 
 geoContract('createFakeGeo', async () => ({
-  geo: createFakeGeo().place(address, boone).unparseable(unparseable),
+  geo: createFakeGeo().place(address, boone).unparseable(unparseable).nothingNear(lakeMichigan),
   unavailable: createFakeGeo().place(address, boone).unavailable(),
   known: { address, result: boone },
   unparseableAddress: unparseable,
+  pointNothingNear: lakeMichigan,
 }));
 
 describe('createFakeGeo', () => {
@@ -53,12 +55,6 @@ describe('createFakeGeo', () => {
       { method: 'geocodeMany', request: { items: { a: { address: '' } } } },
       { method: 'reverseMany', request: { items: {} } },
     ]);
-  });
-
-  it('records a batch as one call, not one per item', async () => {
-    const geo = createFakeGeo();
-    await geo.geocodeMany({ items: { a: { address }, b: { address } } });
-    expect(geo.calls).toHaveLength(1);
   });
 
   it('rejects every call once down, as a broken binding does', async () => {

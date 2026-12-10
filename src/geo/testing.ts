@@ -31,7 +31,8 @@ export type GeoCall =
   | { method: 'reverseMany'; request: ReverseManyRequest };
 
 /** Where a place is, and any of its result's other fields. */
-export type Place = Pick<GeocodeResult, 'latitude' | 'longitude'> & Partial<GeocodeResult>;
+export type Place = Pick<GeocodeResult, 'latitude' | 'longitude'> &
+  Partial<Omit<GeocodeResult, 'latitude' | 'longitude'>>;
 
 /**
  * The `GEO` binding, with no Worker behind it. It checks every request as geo
@@ -52,6 +53,8 @@ export interface FakeGeo extends GeoBinding {
   place(address: string, place: Place): this;
   /** `geocode` answers `invalid` for the address, as for one geo's provider can't parse. */
   unparseable(address: string): this;
+  /** `reverse` answers `invalid` at the point, as for one with no address near it (open water). */
+  nothingNear(point: ReverseGeocodeRequest): this;
   /** Every later lookup that passes the checks answers `unavailable`, as when geo's provider is down. */
   unavailable(): this;
   /** Every later call rejects, as a missing or broken binding does. */
@@ -63,12 +66,13 @@ export function createFakeGeo(): FakeGeo {
   const byAddress = new Map<string, GeocodeResult>();
   const byPoint = new Map<string, GeocodeResult>();
   const unparseable = new Set<string>();
+  const nothingNear = new Set<string>();
   const calls: GeoCall[] = [];
   let provider: 'up' | 'unavailable' = 'up';
   let broken = false;
 
   /** Record the call, then reject if the binding is down. */
-  function got(call: GeoCall): void {
+  function record(call: GeoCall): void {
     calls.push(call);
     if (broken) throw new Error('the GEO binding is down');
   }
@@ -85,6 +89,7 @@ export function createFakeGeo(): FakeGeo {
     const point = checkPoint(request);
     if (!point.ok) return point;
     if (provider === 'unavailable') return providerDown();
+    if (nothingNear.has(pointKey(point.value))) return fail('invalid', 'no address near the point');
     return answer(byPoint.get(pointKey(point.value)));
   }
 
@@ -134,6 +139,10 @@ export function createFakeGeo(): FakeGeo {
       unparseable.add(address.trim());
       return this;
     },
+    nothingNear(point) {
+      nothingNear.add(pointKey(point));
+      return this;
+    },
     unavailable() {
       provider = 'unavailable';
       return this;
@@ -143,19 +152,19 @@ export function createFakeGeo(): FakeGeo {
       return this;
     },
     async geocode(request) {
-      got({ method: 'geocode', request });
+      record({ method: 'geocode', request });
       return geocode(request);
     },
     async reverse(request) {
-      got({ method: 'reverse', request });
+      record({ method: 'reverse', request });
       return reverse(request);
     },
     async geocodeMany(request) {
-      got({ method: 'geocodeMany', request });
+      record({ method: 'geocodeMany', request });
       return batch(request?.items, checkAddress, geocode);
     },
     async reverseMany(request) {
-      got({ method: 'reverseMany', request });
+      record({ method: 'reverseMany', request });
       return batch(request?.items, checkPoint, reverse);
     },
   };
@@ -214,6 +223,8 @@ export interface GeoFixture {
   known: { address: string; result: GeocodeResult };
   /** An address the provider can't parse: `invalid`. */
   unparseableAddress: string;
+  /** A point the provider finds no address near, such as open water: `invalid`. */
+  pointNothingNear: ReverseGeocodeRequest;
 }
 
 /**
@@ -287,6 +298,10 @@ export function geoContract(name: string, setup: () => Promise<GeoFixture>): voi
         expect(await fixture.geo.reverse(nowhere)).toEqual(failure('not_found'));
       });
 
+      it('answers invalid for a point the provider finds no address near', async () => {
+        expect(await fixture.geo.reverse(fixture.pointNothingNear)).toEqual(failure('invalid'));
+      });
+
       it.each([
         ['latitude 90, longitude 180', 90, 180],
         ['latitude −90, longitude −180', -90, -180],
@@ -338,7 +353,7 @@ export function geoContract(name: string, setup: () => Promise<GeoFixture>): voi
         expect(answer.ok && Object.keys(answer.value)).toHaveLength(GEO_BATCH_MAX);
       });
 
-      it(`refuses more than ${GEO_BATCH_MAX} addresses, looking none up`, async () => {
+      it(`refuses more than ${GEO_BATCH_MAX} addresses`, async () => {
         const items = batchOf(GEO_BATCH_MAX + 1, () => ({ address: fixture.known.address }));
         expect(await fixture.geo.geocodeMany({ items })).toEqual(failure('invalid'));
       });
@@ -376,7 +391,13 @@ export function geoContract(name: string, setup: () => Promise<GeoFixture>): voi
         expect(await fixture.geo.reverseMany({ items: {} })).toEqual({ ok: true, value: {} });
       });
 
-      it(`refuses more than ${GEO_BATCH_MAX} points, looking none up`, async () => {
+      it(`looks up ${GEO_BATCH_MAX} points in one call`, async () => {
+        const items = batchOf(GEO_BATCH_MAX, () => nowhere);
+        const answer = await fixture.geo.reverseMany({ items });
+        expect(answer.ok && Object.keys(answer.value)).toHaveLength(GEO_BATCH_MAX);
+      });
+
+      it(`refuses more than ${GEO_BATCH_MAX} points`, async () => {
         const items = batchOf(GEO_BATCH_MAX + 1, () => nowhere);
         expect(await fixture.geo.reverseMany({ items })).toEqual(failure('invalid'));
       });
@@ -436,11 +457,11 @@ function batchOf<T>(count: number, item: (i: number) => T): Record<string, T> {
   return Object.fromEntries(Array.from({ length: count }, (_, i) => [`id-${i}`, item(i)]));
 }
 
-/** A point no fixture names, in the open Pacific. */
-const nowhere: ReverseGeocodeRequest = { latitude: -45.5, longitude: -150.25 };
+/** A point no fixture names: the provider finds no match there. */
+const nowhere: ReverseGeocodeRequest = { latitude: 41.5, longitude: -100.25 };
 
 const MAX_ADDRESS = 500;
 
-function failure(code: string) {
+function failure(code: ErrorCode) {
   return { ok: false, code, message: expect.any(String) };
 }

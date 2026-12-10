@@ -341,7 +341,7 @@ expect(geo.calls).toEqual([
 ]);
 ```
 
-`place(address, place)` takes the coordinates and any other `GeocodeResult` fields; the rest default to a rooftop match with accuracy 1, formatted as the address. `unparseable(address)` makes `geocode` answer `invalid` for it. `unavailable()` makes every lookup that passes the checks answer `unavailable`, as when geo's provider is down, and `down()` makes every call reject, as a missing or broken binding does. The batches work too, with the same cap and codes as geo. The fake never answers `no_app`.
+`place(address, place)` takes the coordinates and any other `GeocodeResult` fields; the rest default to a rooftop match with accuracy 1, formatted as the address. `unparseable(address)` makes `geocode` answer `invalid` for it, and `nothingNear(point)` makes `reverse` answer `invalid` there, as for open water. `unavailable()` makes every lookup that passes the checks answer `unavailable`, as when geo's provider is down, and `down()` makes every call reject, as a missing or broken binding does. The batches work too, with the same cap and codes as geo. The fake never answers `no_app`.
 
 geo runs `geoContract` against its real entrypoint, and commons runs it against the fake, so the fake answers as geo does. An app with its own `GEO` double runs it too:
 
@@ -353,6 +353,7 @@ geoContract('my Geo double', async () => ({
   unavailable: myDownDouble, // its provider down: every lookup it sends answers unavailable
   known: { address: '100 Example St, Boone, IA 50036', result: booneResult }, // reverse at its coordinates answers it too
   unparseableAddress: 'asdf', // answers invalid
+  pointNothingNear: { latitude: 43.5, longitude: -87 }, // reverse answers invalid: open water
 }));
 ```
 
