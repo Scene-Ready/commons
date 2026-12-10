@@ -1023,7 +1023,7 @@ describe('the files the build ships', () => {
           'dist/analytics/assets/analytics-posthog.js',
         ]),
       );
-    });
+    }, 60_000); // npm pack takes about 5 s on a GitHub runner
   });
 
   describe('the starter', () => {
