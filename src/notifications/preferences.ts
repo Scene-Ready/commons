@@ -31,12 +31,18 @@ export interface UserDefaults {
   /** The Channels on by default. */
   channels: Channel[];
   quietHours: QuietHours | null;
-  /** IANA, such as `America/Chicago`. */
-  timeZone: string;
+  /**
+   * IANA, such as `America/Denver`. `null`: the user never stored one, and
+   * notifications acts on `America/Chicago` until they do.
+   */
+  timeZone: string | null;
   digest: DigestSchedule;
   /** Whether `high` Urgency may break quiet hours. */
   highBreaksQuiet: boolean;
 }
+
+/** What `setDefaults` takes: any user defaults. A stored time zone can be replaced, never cleared. */
+export type DefaultsPatch = Partial<Omit<UserDefaults, 'timeZone'>> & { timeZone?: string };
 
 /** What actually applies to a Category, after clamping. */
 export interface CategoryChoice {
@@ -104,7 +110,7 @@ export interface Preferences {
   /** The whole tab in one call. `orgIds` are the user's own org memberships, from auth. */
   getSettings(userId: string, orgIds: string[]): Promise<Settings>;
   /** Shallow: each field given replaces the stored one whole, `digest` and `quietHours` included. */
-  setDefaults(userId: string, patch: Partial<UserDefaults>): Promise<PreferencesResult>;
+  setDefaults(userId: string, patch: DefaultsPatch): Promise<PreferencesResult>;
   /**
    * `category` is the full `<app>.<key>`; `null` clears the override. An
    * unknown or Retired category is `unknown_category`; Channels outside
