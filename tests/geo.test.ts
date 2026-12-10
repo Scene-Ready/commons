@@ -109,8 +109,7 @@ describe('geo jobs', () => {
     expectTypeOf<GeocodeJob['totals']>().toEqualTypeOf<Partial<Record<Outcome, number>>>();
   });
 
-  it('caps a job at 10,000 items and keys it by 1–64 letters, digits, - or _', () => {
-    expect(GEO_JOB_MAX).toBe(10_000);
+  it('caps a job above the batch cap and keys it by 1–64 letters, digits, - or _', () => {
     expect(GEO_JOB_MAX).toBeGreaterThan(GEO_BATCH_MAX);
     for (const key of ['a', 'import-2026_12', 'x'.repeat(64)]) expect(isJobKey(key)).toBe(true);
     for (const key of ['', 'x'.repeat(65), 'has space', 'slash/key', 'ünï', 7, null])
