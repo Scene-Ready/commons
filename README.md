@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo and a fake of it, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Runs in           |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
@@ -21,6 +21,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback`              | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                                             | anywhere          |
 | `@scene-ready/commons/feedback/react`        | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                       | browser, SSR      |
 | `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), the request, result (`GeocodeBatch` for a batch) and error types, and `GEO_BATCH_MAX`                                                                                                                                                                                                                                                                                                                | anywhere          |
+| `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, and records its calls; `geoContract`, the `Geo` contract as a Vitest suite that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                          | anywhere          |
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`                                                                                                                          | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods) and `feedbackDirectoryContract` (feedback's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                           | anywhere          |
 | `@scene-ready/commons/theme`                 | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                   | anywhere          |
@@ -322,6 +323,40 @@ if (answer.ok)
 The whole call fails only when the batch is malformed or too big (`invalid`) or geo's provider is down (`unavailable`); otherwise each id has its own result, with the same codes as `geocode`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
+
+### Test against Geo
+
+Pass `createFakeGeo` where your code takes the `GEO` binding. It checks every request as geo does, answers each address you `place` (and its coordinates, for `reverse`), `not_found` for any other, and records each call in `calls`:
+
+```ts
+import { createFakeGeo } from '@scene-ready/commons/geo/testing';
+
+const geo = createFakeGeo()
+  .place('100 Example St, Boone, IA 50036', { latitude: 42.0597, longitude: -93.8802 })
+  .unparseable('asdf');
+
+await saveStation({ env: { ...env, GEO: geo } }, { address: '100 Example St, Boone, IA 50036' });
+expect(geo.calls).toEqual([
+  { method: 'geocode', request: { address: '100 Example St, Boone, IA 50036' } },
+]);
+```
+
+`place(address, place)` takes the coordinates and any other `GeocodeResult` fields; the rest default to a rooftop match with accuracy 1, formatted as the address. `unparseable(address)` makes `geocode` answer `invalid` for it. `unavailable()` makes every lookup that passes the checks answer `unavailable`, as when geo's provider is down, and `down()` makes every call reject, as a missing or broken binding does. The batches work too, with the same cap and codes as geo. The fake never answers `no_app`.
+
+geo runs `geoContract` against its real entrypoint, and commons runs it against the fake, so the fake answers as geo does. An app with its own `GEO` double runs it too:
+
+```ts
+import { geoContract } from '@scene-ready/commons/geo/testing';
+
+geoContract('my Geo double', async () => ({
+  geo: myDouble, // its provider up
+  unavailable: myDownDouble, // its provider down: every lookup it sends answers unavailable
+  known: { address: '100 Example St, Boone, IA 50036', result: booneResult }, // reverse at its coordinates answers it too
+  unparseableAddress: 'asdf', // answers invalid
+}));
+```
+
+Any other address or point must answer `not_found`.
 
 ### Test against Notify
 
