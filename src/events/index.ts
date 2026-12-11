@@ -4,6 +4,7 @@
  */
 export {
   isEventType,
+  isTypePattern,
   MAX_DATA_BYTES,
   TEST_ORG_ID,
   validateEvent,

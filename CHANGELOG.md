@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.35.0 — 2026-12-11
+
+- `events`: New `isTypePattern(pattern)`: whether the Hub takes a Subscription type pattern, an exact event type or a prefix of one ending in `.*` (auth#310). It is the Hub's rule, moved here so auth's subscription editor checks patterns the same way. `docs/contracts/event-standard.md` now spells out the pattern grammar.
+
 ## 0.34.0 — 2026-12-11
 
 - `auth`: **Breaking** for code that implements `NotificationsDirectory` or `Directory` itself, such as notifications' `FakeDirectory`: `NotificationsDirectory` gains `orgNames(organizationIds)` → `Record<string, string>` (home#66), so the Digest can title each section "<App name> · <org name>" with one call. It answers the name of each Organization auth holds, by id; an unknown id is left out, and one given twice is answered once. A Personal org is named "Personal", like every one. More than `ORG_NAMES_LIMIT` (100) ids rejects, and nothing is read. New constant `ORG_NAMES_LIMIT`. An app that only types its binding changes nothing.

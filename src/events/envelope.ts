@@ -56,6 +56,23 @@ export function isEventType(type: string, source?: string): boolean {
   return source === undefined || type.startsWith(`${source}.`);
 }
 
+/** Each tail that completes a prefix's text (before `.*`) to an event type. */
+const PREFIX_TAILS = ['.v1', '.x.v1', '.x.x.v1'];
+
+/**
+ * True when `pattern` is a Subscription type pattern the Hub takes: an exact
+ * event type, or a prefix of one ending in `.*` (`platform.*`,
+ * `platform.corrective_action.*`, or every major version of one type,
+ * `platform.corrective_action.closed.*`). A prefix matches every type that
+ * starts with its text up to the `.*`.
+ */
+export function isTypePattern(pattern: string): boolean {
+  if (isEventType(pattern)) return true;
+  if (!pattern.endsWith('.*')) return false;
+  const prefix = pattern.slice(0, -2);
+  return PREFIX_TAILS.some((tail) => isEventType(prefix + tail));
+}
+
 export type Validation = { ok: true; event: EventEnvelope } | { ok: false; errors: string[] };
 
 export interface ValidateOptions {

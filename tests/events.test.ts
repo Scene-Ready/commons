@@ -4,6 +4,7 @@ import {
   TEST_ORG_ID,
   cursorAt,
   isEventType,
+  isTypePattern,
   newEventId,
   signBody,
   signingKey,
@@ -91,6 +92,33 @@ describe('event types', () => {
     'platform.task.sub.closed.v1',
   ])('refuses the type %s', (type) => {
     expect(isEventType(type, 'platform')).toBe(false);
+  });
+});
+
+describe('type patterns', () => {
+  it.each([
+    'platform.corrective_action.closed.v1',
+    'platform.corrective_action.closed.*',
+    'platform.corrective_action.*',
+    'platform.*',
+    'rig-prep.*',
+  ])('takes %s', (pattern) => {
+    expect(isTypePattern(pattern)).toBe(true);
+  });
+
+  it.each([
+    '*',
+    '.*',
+    'platform',
+    'platform.',
+    'platform.corrective_action',
+    'platform.corrective_action.closed.v1.*',
+    'platform.task.sub.closed.*',
+    'platform.corrective-action.*',
+    'Platform.*',
+    'platform.**',
+  ])('refuses %s', (pattern) => {
+    expect(isTypePattern(pattern)).toBe(false);
   });
 });
 
