@@ -1,5 +1,6 @@
 import {
   EXISTING_IDS_LIMIT,
+  ORG_NAMES_LIMIT,
   SEARCH_ORGS_LIMIT,
   type Contact,
   type DirectoryUser,
@@ -17,10 +18,23 @@ const contacts: Record<string, Contact> = {
   usr_banned: { email: 'banned@boonefire.org', emailVerified: true, active: false },
 };
 const memberships = new Set(['usr_reyes org_boone']);
+const orgNamesById: Record<string, string> = {
+  org_boone: 'Boone Fire',
+  org_story: 'Story County Rescue',
+  org_personal_reyes: 'Personal',
+};
 
 const directory: NotificationsDirectory = {
   contact: async (userId) => contacts[userId] ?? null,
   isMember: async (userId, organizationId) => memberships.has(`${userId} ${organizationId}`),
+  orgNames: async (organizationIds) => {
+    if (organizationIds.length > ORG_NAMES_LIMIT) {
+      throw new RangeError(`orgNames takes at most ${ORG_NAMES_LIMIT} ids`);
+    }
+    return Object.fromEntries(
+      organizationIds.filter((id) => id in orgNamesById).map((id) => [id, orgNamesById[id]]),
+    );
+  },
 };
 
 directoryContract('An in-memory Directory', async () => ({
@@ -31,6 +45,10 @@ directoryContract('An in-memory Directory', async () => ({
   unknownUserId: 'usr_ghost',
   orgId: 'org_boone',
   otherOrgId: 'org_story',
+  orgName: 'Boone Fire',
+  otherOrgName: 'Story County Rescue',
+  personalOrgId: 'org_personal_reyes',
+  unknownOrgId: 'org_ghost',
 }));
 
 const ames: OrgSummary = { id: 'org_ames', name: 'Ames Fire', slug: 'ames-fire' };

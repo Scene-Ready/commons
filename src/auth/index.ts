@@ -2,7 +2,7 @@
  * auth's `Directory` entrypoint as a caller sees it over a service binding.
  * Types only: nothing here calls auth. auth reads the caller from `props.app`
  * on the binding and allows each method to its own Apps (auth ADR 0010):
- * `notifications` may call `contact` and `isMember`; `feedback` may call
+ * `notifications` may call `contact`, `isMember` and `orgNames`; `feedback` may call
  * `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and `existing`. Any
  * other call is refused.
  */
@@ -62,12 +62,22 @@ export interface DirectoryIds {
 /** The most ids of each kind one `existing` call takes. */
 export const EXISTING_IDS_LIMIT = 500;
 
+/** The most Organization ids one `orgNames` call takes. */
+export const ORG_NAMES_LIMIT = 100;
+
 /** The methods `notifications` may call. */
 export interface NotificationsDirectory {
   /** `null` when auth knows no such user. */
   contact(userId: string): Promise<Contact | null>;
   /** Whether the user belongs to the organization. A Personal org counts like any other. */
   isMember(userId: string, organizationId: string): Promise<boolean>;
+  /**
+   * The name of each Organization auth holds, by id, such as for titling a
+   * Digest's sections. An id auth doesn't know is left out; one given twice is
+   * answered once. A Personal org is named "Personal", like every one. Rejects,
+   * reading nothing, with more than `ORG_NAMES_LIMIT` ids.
+   */
+  orgNames(organizationIds: string[]): Promise<Record<string, string>>;
 }
 
 /** The methods `feedback` may call. */

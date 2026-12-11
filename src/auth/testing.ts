@@ -11,6 +11,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   EXISTING_IDS_LIMIT,
+  ORG_NAMES_LIMIT,
   type Contact,
   type DirectoryUser,
   type FeedbackDirectory,
@@ -33,11 +34,19 @@ export interface DirectoryFixture {
   orgId: string;
   /** An org `member` doesn't belong to. */
   otherOrgId: string;
+  /** `orgId`'s name. */
+  orgName: string;
+  /** `otherOrgId`'s name. */
+  otherOrgName: string;
+  /** A Personal org, named "Personal" like every one. */
+  personalOrgId: string;
+  /** auth knows no such org. */
+  unknownOrgId: string;
 }
 
 /**
- * Registers a `describe` block that checks `notifications`' methods, `contact()` and `isMember()`,
- * against the fixture `setup` returns. `setup` runs before each test.
+ * Registers a `describe` block that checks `notifications`' methods,
+ * `contact()`, `isMember()` and `orgNames()`, against the fixture `setup` returns. `setup` runs before each test.
  */
 export function directoryContract(name: string, setup: () => Promise<DirectoryFixture>): void {
   describe(`${name} keeps the Directory contract`, () => {
@@ -81,6 +90,41 @@ export function directoryContract(name: string, setup: () => Promise<DirectoryFi
 
     it('answers false for a user it doesn’t know', async () => {
       expect(await fixture.directory.isMember(fixture.unknownUserId, fixture.orgId)).toBe(false);
+    });
+
+    it('names each org it knows, leaving out one it doesn’t', async () => {
+      expect(
+        await fixture.directory.orgNames([fixture.orgId, fixture.unknownOrgId, fixture.otherOrgId]),
+      ).toEqual({ [fixture.orgId]: fixture.orgName, [fixture.otherOrgId]: fixture.otherOrgName });
+    });
+
+    it('names a Personal org "Personal"', async () => {
+      expect(await fixture.directory.orgNames([fixture.personalOrgId])).toEqual({
+        [fixture.personalOrgId]: 'Personal',
+      });
+    });
+
+    it('names an org given twice once', async () => {
+      expect(await fixture.directory.orgNames([fixture.orgId, fixture.orgId])).toEqual({
+        [fixture.orgId]: fixture.orgName,
+      });
+    });
+
+    it('names no orgs for no ids', async () => {
+      expect(await fixture.directory.orgNames([])).toEqual({});
+    });
+
+    it(`names ${ORG_NAMES_LIMIT} ids in one call`, async () => {
+      const ids = padTo(ORG_NAMES_LIMIT, [fixture.orgId], fixture.unknownOrgId);
+      expect(await fixture.directory.orgNames(ids)).toEqual({ [fixture.orgId]: fixture.orgName });
+    });
+
+    it(`refuses more than ${ORG_NAMES_LIMIT} ids`, async () => {
+      expect(
+        await settles(
+          fixture.directory.orgNames(padTo(ORG_NAMES_LIMIT + 1, [], fixture.unknownOrgId)),
+        ),
+      ).toBe('rejected');
     });
   });
 }

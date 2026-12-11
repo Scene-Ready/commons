@@ -132,7 +132,7 @@ The reasons, in the order Policy checks them:
 | `suppressed`       | The Contact point is suppressed: a hard bounce, a complaint about Transactional email, or a STOP reply.  |
 | `send_failed`      | The email provider refused the send. Only that.                                                          |
 
-The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null` and `isMember(userId, organizationId)` → `boolean`. A Contact point is verified and active.
+The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null` `isMember(userId, organizationId)` → `boolean`, and `orgNames(organizationIds)` → the names of the orgs auth knows, by id, which title a Digest's sections. A Contact point is verified and active.
 
 ## How the email renders
 

@@ -13,18 +13,21 @@ import type {
 // Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
 
 describe('auth', () => {
-  it('types an object with contact and isMember as notifications’ Directory', () => {
+  it('types an object with contact, isMember and orgNames as notifications’ Directory', () => {
     const contacts: Record<string, Contact> = {
       usr_1: { email: 'chief@boonefire.org', emailVerified: true, active: true },
     };
     const directory = {
       contact: async (userId: string) => contacts[userId] ?? null,
       isMember: async (_userId: string, organizationId: string) => organizationId === 'org_boone',
+      orgNames: async (organizationIds: string[]): Promise<Record<string, string>> =>
+        organizationIds.includes('org_boone') ? { org_boone: 'Boone Fire' } : {},
     };
     expectTypeOf(directory).toExtend<NotificationsDirectory>();
     expectTypeOf(directory).not.toExtend<Directory>();
     expectTypeOf<Directory['contact']>().returns.resolves.toEqualTypeOf<Contact | null>();
     expectTypeOf<Directory['isMember']>().returns.resolves.toEqualTypeOf<boolean>();
+    expectTypeOf<Directory['orgNames']>().returns.resolves.toEqualTypeOf<Record<string, string>>();
   });
 
   it('types an object with searchOrgs, orgMembers, orgTier, userByEmail and existing as feedback’s Directory', () => {
