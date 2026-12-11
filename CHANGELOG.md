@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.34.0 — 2026-12-11
+
+- `auth`: **Breaking** for code that implements `NotificationsDirectory` or `Directory` itself, such as notifications' `FakeDirectory`: `NotificationsDirectory` gains `orgNames(organizationIds)` → `Record<string, string>` (home#66), so the Digest can title each section "<App name> · <org name>" with one call. It answers the name of each Organization auth holds, by id; an unknown id is left out, and one given twice is answered once. A Personal org is named "Personal", like every one. More than `ORG_NAMES_LIMIT` (100) ids rejects, and nothing is read. New constant `ORG_NAMES_LIMIT`. An app that only types its binding changes nothing.
+- `auth/testing`: **Breaking** for callers of `directoryContract`: `DirectoryFixture` gains `orgName` and `otherOrgName` (the names of `orgId` and `otherOrgId`), `personalOrgId` and `unknownOrgId`, and the suite checks `orgNames` against them, with 100 ids and with 101.
+
 ## 0.33.0 — 2026-12-10
 
 - `notifications`: **Breaking** for code that reads `UserDefaults.timeZone` or implements `Preferences` itself, such as a test double: `timeZone` is `string | null`, and `getSettings` answers `null` for a user who never stored a zone, so auth's settings screen can default to the browser's (home#67, auth#306). notifications still acts on `America/Chicago` for a `null` zone. `setDefaults` takes the new type `DefaultsPatch`, whose `timeZone` is a `string`: a stored zone can be replaced, never cleared, and `null` answers `invalid`.

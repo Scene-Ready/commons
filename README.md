@@ -22,7 +22,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback/react`        | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                       | browser, SSR      |
 | `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), `GeoJobs` (`startJob`, `job`, `jobResults`) for bulk lookups, the request, result (`GeocodeBatch` for a batch, `GeocodeJob` for a job) and error types, `GEO_BATCH_MAX`, `GEO_JOB_MAX` and `isJobKey`                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, and records its calls; `geoContract`, the `Geo` contract as a Vitest suite that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                          | anywhere          |
-| `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`                                                                                                                          | anywhere          |
+| `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`, `orgNames`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`, `ORG_NAMES_LIMIT`                                                                                           | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods) and `feedbackDirectoryContract` (feedback's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                           | anywhere          |
 | `@scene-ready/commons/theme`                 | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                   | anywhere          |
 
@@ -447,6 +447,9 @@ directoryContract('FakeDirectory', async () => ({
   directory: new FakeDirectory()
     .setUser('u-reyes', reyes)
     .join('u-reyes', 'org-ames')
+    .setOrg('org-ames', 'Ames Fire')
+    .setOrg('org-story', 'Story County Rescue')
+    .setOrg('org-personal', 'Personal')
     .setUser('u-new', { email: 'new@example.com', emailVerified: false, active: true })
     .setUser('u-banned', { email: 'banned@example.com', emailVerified: true, active: false }),
   member: { userId: 'u-reyes', contact: reyes }, // verified, active, in orgId
@@ -455,6 +458,10 @@ directoryContract('FakeDirectory', async () => ({
   unknownUserId: 'u-ghost',
   orgId: 'org-ames',
   otherOrgId: 'org-story', // an org the member isn't in
+  orgName: 'Ames Fire',
+  otherOrgName: 'Story County Rescue',
+  personalOrgId: 'org-personal', // named "Personal", like every one
+  unknownOrgId: 'org-ghost',
 }));
 ```
 
