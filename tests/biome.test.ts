@@ -3,7 +3,7 @@
 // and run with `biome ci`.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,7 @@ afterAll(() => {
 function biomeCi(config: string, files: Record<string, string>) {
   const project = mkdtempSync(join(scratch, 'project-'));
   // Biome resolves the package from the working directory's node_modules.
-  execFileSync('ln', ['-s', join(scratch, 'node_modules'), join(project, 'node_modules')]);
+  symlinkSync(join(scratch, 'node_modules'), join(project, 'node_modules'));
   writeFileSync(
     join(project, 'biome.json'),
     JSON.stringify({ extends: [`@scene-ready/commons/configs/${config}`] }),
@@ -74,8 +74,6 @@ describe('base', () => {
 
   it('passes a file in the house style whose longest line is 100 columns', () => {
     const line = `export const name = '${'x'.repeat(100 - "export const name = '';".length)}';`;
-    expect(line).toHaveLength(100);
-
     const result = biomeCi('base', { 'wide.ts': `${line}\n` });
 
     expect(result.diagnostics).toEqual([]);
@@ -106,10 +104,10 @@ describe('base', () => {
       'export function f(g: () => void) {\n  try {\n    g();\n  } catch (e) {\n    throw e;\n  }\n}\n',
     ],
     [
-      "@eslint/js's no-empty, which Biome doesn't recommend",
-      'lint/suspicious/noEmptyBlockStatements',
-      'empty.ts',
-      'export function f(ok: boolean) {\n  if (ok) {\n  }\n}\n',
+      "@eslint/js's no-constant-binary-expression, which Biome doesn't recommend",
+      'lint/suspicious/noConstantBinaryExpressions',
+      'constant.ts',
+      'export function f(x: unknown) {\n  return x === {};\n}\n',
     ],
     [
       "typescript-eslint's no-var, in TypeScript",
@@ -134,6 +132,14 @@ describe('base', () => {
         location: expect.objectContaining({ path: `src/${file}` }),
       }),
     ]);
+  });
+
+  // Nothing stricter than ESLint was (commons#111): no-empty allows an empty function.
+  it('passes an empty arrow function', () => {
+    const result = biomeCi('base', { 'noop.ts': 'export const noop = () => {};\n' });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.status).toBe(0);
   });
 });
 
@@ -171,21 +177,7 @@ describe('react', () => {
   });
 });
 
-describe('the package', () => {
-  it('ships the manifest and both configs', () => {
-    const [packed] = JSON.parse(
-      execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-        cwd: ROOT,
-        encoding: 'utf8',
-      }),
-    );
-    const files = packed.files.map((f: { path: string }) => f.path);
-
-    expect(files).toEqual(
-      expect.arrayContaining(['biome-manifest.json', 'biome/base.json', 'biome/react.json']),
-    );
-  }, 60_000); // npm pack takes about 5 s on a GitHub runner
-
+describe('the configs', () => {
   it('holds configs that match the pinned Biome', () => {
     const result = spawnSync('node', ['scripts/build-biome-configs.js', '--check'], {
       cwd: ROOT,

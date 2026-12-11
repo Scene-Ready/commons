@@ -230,7 +230,6 @@
         "noDuplicateSelectorsKeyframeBlock": "error",
         "noDuplicateTestHooks": "error",
         "noEmptyBlock": "error",
-        "noEmptyBlockStatements": "error",
         "noEmptyInterface": "error",
         "noExplicitAny": "error",
         "noExportsInTest": "error",

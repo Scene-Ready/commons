@@ -505,9 +505,9 @@ commons publishes two Biome configs, so every repo lints and formats the same wa
 ```
 
 - **`configs/base`**: every repo.
-  - **House style:** single quotes, a 100-column line, semicolons, trailing commas everywhere, two-space indents. Most repos' `.prettierrc` already said single quotes and 100 columns, so the fewest files change.
+  - **House style:** single quotes, a 100-column line, semicolons, trailing commas everywhere, two-space indents. Most repos' `.prettierrc` already said single quotes and 100 columns, so the fewest files change. CSS strings take single quotes too, as Prettier's `singleQuote` gave them.
   - **Formats** code, JSON and CSS. Markdown and YAML are left as written until Biome marks those formatters stable.
-  - **Lints with** Biome's recommended rules, its test rules (no `.only`, no exports from a test file), and what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noEmptyBlockStatements`, `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript.
+  - **Lints with** Biome's recommended rules, plus what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript. Nothing is stricter than ESLint was, with two small exceptions. `noCommonJs` also flags `module.exports` in a `.js` file, which an ESM package can't run anyway. And Biome's test rules (no `.only`, no exports from a test file), which Biome turns on by itself wherever vitest is a dependency, run at `error` rather than as warnings. `no-empty` has no counterpart: Biome's `noEmptyBlockStatements` also flags `() => {}`.
 - **`configs/react`**: React repos, in place of `base`, which it extends. It turns on the React domain (the hooks rules among it) and `useComponentExportOnlyModules`, react-refresh's `only-export-components` with constant exports allowed, as its `vite` preset had it.
 
 Every rule either config turns on runs at `error`, so a finding fails `biome ci`, which is what CI runs. There are no warnings to ignore.

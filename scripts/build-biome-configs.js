@@ -48,14 +48,24 @@ const HOUSE_STYLE = {
 };
 
 // Rules that @eslint/js and typescript-eslint `recommended` enforce today and
-// Biome's recommended set leaves out (from `biome migrate eslint`).
+// Biome's recommended set leaves out (from `biome migrate eslint`). Left out:
+// noEmptyBlockStatements, which unlike no-empty also flags `() => {}`.
+// noCommonJs goes a little past no-require-imports: it also flags
+// `module.exports` in a .js file, which an ESM package can't run anyway.
 const ESLINT_RECOMMENDED_EXTRAS = [
   'style/noCommonJs', // @typescript-eslint/no-require-imports
   'style/noNamespace', // @typescript-eslint/no-namespace
   'style/useAsConstAssertion', // @typescript-eslint/prefer-as-const
   'suspicious/noConstantBinaryExpressions', // no-constant-binary-expression
-  'suspicious/noEmptyBlockStatements', // no-empty
 ];
+
+// Biome turns its test domain on by itself wherever vitest is a dependency,
+// at each rule's own severity (`warn` for noFocusedTests), so base lists the
+// domain's recommended rules at `error` rather than leave warnings.
+const TEST_DOMAIN = 'test';
+
+// How many `biome explain` processes run at once.
+const EXPLAIN_CONCURRENCY = 16;
 
 // typescript-eslint turns these on for TypeScript files only.
 const TS_ONLY = ['suspicious/noVar', 'style/useSpreadOverApply'];
@@ -63,10 +73,19 @@ const TS_ONLY = ['suspicious/noVar', 'style/useSpreadOverApply'];
 // no-undef: typescript-eslint turns it off for TypeScript, where tsc checks it.
 const JS_ONLY = ['correctness/noUndeclaredVariables'];
 
+/** Runs `fn` in a new temporary directory, and removes it afterwards. */
+function inTempDir(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'biome-configs-'));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** `group/rule` for every rule in Biome's recommended set, as `biome rage` lists it. */
 function recommendedRules() {
-  const dir = mkdtempSync(join(tmpdir(), 'biome-rules-'));
-  try {
+  return inTempDir((dir) => {
     writeFileSync(join(dir, 'biome.json'), '{}\n');
     const out = execFileSync(BIOME, ['rage', '--linter', '--colors=off'], {
       cwd: dir,
@@ -81,9 +100,7 @@ function recommendedRules() {
       rules.push(match[1]);
     }
     return rules;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 /**
@@ -102,9 +119,7 @@ async function recommendingDomains() {
     'suspicious',
   ];
   const names = groups.flatMap((group) =>
-    Object.keys(
-      defs[group === 'a11y' ? 'A11y' : group[0].toUpperCase() + group.slice(1)].properties,
-    )
+    Object.keys(defs[group[0].toUpperCase() + group.slice(1)].properties)
       .filter((rule) => /^(no|use)[A-Z]/.test(rule))
       .map((rule) => `${group}/${rule}`),
   );
@@ -113,22 +128,22 @@ async function recommendingDomains() {
   const worker = async () => {
     for (let name = queue.shift(); name; name = queue.shift()) {
       const { stdout } = await run(BIOME, ['explain', name.split('/')[1]]);
-      const section = stdout.slice(
-        stdout.indexOf('\nDomains\n'),
-        stdout.indexOf('\nDescription\n'),
-      );
-      const recommending = section
+      const end = stdout.indexOf('\nDescription\n');
+      if (end === -1) throw new Error(`biome explain ${name}: no Description section`);
+      // A rule in no domain has no Domains section: the slice is then empty.
+      const start = stdout.indexOf('\nDomains\n');
+      const recommending = (start === -1 ? '' : stdout.slice(start, end))
         .split('- Name: ')
         .filter((part) => part.includes('The rule is recommended for this domain'))
         .map((part) => part.split('\n')[0]);
       domains.set(name, recommending);
     }
   };
-  await Promise.all(Array.from({ length: 16 }, worker));
+  await Promise.all(Array.from({ length: EXPLAIN_CONCURRENCY }, worker));
   return domains;
 }
 
-/** A `linter.rules` object with each `group/rule` at `level`, or with the given setting. */
+/** A `linter.rules` object from `[group/rule, setting]` entries. */
 function ruleSet(entries) {
   const rules = {};
   for (const [name, setting] of entries.toSorted(([a], [b]) => a.localeCompare(b))) {
@@ -143,9 +158,14 @@ const asErrors = (names) => names.map((name) => [name, 'error']);
 async function build() {
   const recommended = recommendedRules();
   const domains = await recommendingDomains();
-  const domainRules = (domain) =>
-    [...domains].filter(([, recommending]) => recommending.includes(domain)).map(([name]) => name);
-  const tests = domainRules('test');
+  const domainRules = (domain) => {
+    const rules = [...domains]
+      .filter(([, recommending]) => recommending.includes(domain))
+      .map(([name]) => name);
+    if (rules.length === 0) throw new Error(`biome explain named no rules in the ${domain} domain`);
+    return rules;
+  };
+  const tests = domainRules(TEST_DOMAIN);
   const react = domainRules('react');
 
   const base = {
@@ -191,8 +211,7 @@ async function build() {
 
 /** Formats each config in the house style it sets. */
 function format(configs) {
-  const dir = mkdtempSync(join(tmpdir(), 'biome-format-'));
-  try {
+  return inTempDir((dir) => {
     writeFileSync(join(dir, 'biome.json'), JSON.stringify(HOUSE_STYLE));
     const formatted = {};
     for (const [path, value] of Object.entries(configs)) {
@@ -203,9 +222,7 @@ function format(configs) {
       });
     }
     return formatted;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 const check = process.argv.includes('--check');
