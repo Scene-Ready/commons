@@ -175,9 +175,8 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `quietHours`: `{ start, end }` as 24-hour `HH:MM` in the user's time zone, or `null`.
   - `timeZone`: IANA, or `null` when the user never stored one. notifications acts on `America/Chicago` for a `null` zone, so the screen can tell "none stored" from a stored Chicago and offer the browser's zone.
   - `digest`: `{ at, via }`. `at` is `{ kind: 'time', time: 'HH:MM' }` or `{ kind: 'rollover', orgId }`, the org's Operational Day rollover. `via` is `email` or `push`.
-  - `highBreaksQuiet`: whether `high` Urgency may break quiet hours.
 
-  All but `channels` are stored, not yet acted on. A user who has set none gets every Channel on, no quiet hours, no time zone (`null`), a Digest at `07:00` by email, and `highBreaksQuiet: true`; a field never set reads as its default.
+  A `normal` Notification that arrives in quiet hours is held, whatever its Delivery mode, and what they held goes out as one email when they end, with any Digest that fell due in them. `high` Urgency is never held. A user who has set none gets every Channel on, no quiet hours, no time zone (`null`), and a Digest at `07:00` by email; a field never set reads as its default.
 
 - `apps`: `{ app, categories }[]`, active Categories only; Retired categories are left out. Each Category has:
   - `id`: the full `<app>.<key>`.

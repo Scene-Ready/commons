@@ -26,7 +26,10 @@ export interface DigestSchedule {
   via: Extract<Channel, 'email' | 'push'>;
 }
 
-/** The first layer of Preferences. All but `channels` are stored, not yet acted on. */
+/**
+ * The first layer of Preferences. A `normal` Notification that arrives in
+ * `quietHours` is held until they end; `high` Urgency never is (notifications' ADR 0005).
+ */
 export interface UserDefaults {
   /** The Channels on by default. */
   channels: Channel[];
@@ -37,8 +40,6 @@ export interface UserDefaults {
    */
   timeZone: string | null;
   digest: DigestSchedule;
-  /** Whether `high` Urgency may break quiet hours. */
-  highBreaksQuiet: boolean;
 }
 
 /** What `setDefaults` takes: any user defaults. A stored time zone can be replaced, never cleared. */
