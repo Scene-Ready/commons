@@ -25,6 +25,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`, `orgNames`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`, `ORG_NAMES_LIMIT`                                                                                           | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods) and `feedbackDirectoryContract` (feedback's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                           | anywhere          |
 | `@scene-ready/commons/theme`                 | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                   | anywhere          |
+| `@scene-ready/commons/configs/base`          | The shared Biome config every repo extends: the house style and the lint rules, all at `error`. `configs/react` adds the React rules. Not an import: a name in `biome.json` `extends`. Needs `@biomejs/biome` 2.6+                                                                                                                                                                                                                                                                                                | Biome             |
 
 "anywhere" means Workers, Node and browsers.
 
@@ -44,7 +45,7 @@ npm builds the package on install (`prepare`). It writes git dependencies to `pa
 git config --global url."https://github.com/".insteadOf ssh://git@github.com/
 ```
 
-React is an optional peer dependency, needed only for `qr/react` and `feedback/react`.
+React is an optional peer dependency, needed only for `qr/react` and `feedback/react`. `@biomejs/biome` (2.6 or later) is one too, needed only for the [Biome configs](#lint-and-format-with-biome).
 
 ## Use
 
@@ -492,6 +493,53 @@ setThemePreference('dark', { domain: 'sceneready.app' }); // writes the cookie a
 const stop = onThemeChange(applyTheme); // another tab or app, or the OS while on System
 ```
 
+### Lint and format with Biome
+
+commons publishes two Biome configs, so every repo lints and formats the same way (commons#111). Extend one in the repo's `biome.json`, with `@biomejs/biome` 2.6 or later installed as a dev dependency:
+
+```json
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["@scene-ready/commons/configs/base"]
+}
+```
+
+- **`configs/base`**: every repo.
+  - **House style:** single quotes, a 100-column line, semicolons, trailing commas everywhere, two-space indents. Most repos' `.prettierrc` already said single quotes and 100 columns, so the fewest files change.
+  - **Formats** code, JSON and CSS. Markdown and YAML are left as written until Biome marks those formatters stable.
+  - **Lints with** Biome's recommended rules, its test rules (no `.only`, no exports from a test file), and what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noEmptyBlockStatements`, `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript.
+- **`configs/react`**: React repos, in place of `base`, which it extends. It turns on the React domain (the hooks rules among it) and `useComponentExportOnlyModules`, react-refresh's `only-export-components` with constant exports allowed, as its `vite` preset had it.
+
+Every rule either config turns on runs at `error`, so a finding fails `biome ci`, which is what CI runs. There are no warnings to ignore.
+
+Put repo-local rules in the repo's own `biome.json`; it applies after the shared config. A stricter rule, such as portal's `typescript-eslint` `strict`, goes under `linter.rules`; a boundary between parts of the code goes in an override:
+
+```json
+{
+  "extends": ["@scene-ready/commons/configs/base"],
+  "linter": { "rules": { "style": { "noNonNullAssertion": "error" } } },
+  "overrides": [
+    {
+      "includes": ["src/**", "!src/test/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": { "patterns": [{ "group": ["**/test/**"], "message": "Tests only." }] }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+Keep any rule you add at `error` or `off`, never `warn`.
+
+The configs are generated: `npm run build:biome` writes `biome/base.json` and `biome/react.json` from the `@biomejs/biome` version in `devDependencies`, listing each rule it turns on, because Biome has no setting that raises the whole recommended set to `error`. Run it after bumping Biome; a test fails until you do.
+
 ## What belongs here
 
 A module belongs in commons when **two or more apps use it**, it holds **no app's domain logic**, and it holds **no state of its own** (a table it defines is the app's, in the app's database, migrated by the app; [ADR-0005](docs/adr/0005-modules-may-define-app-owned-tables.md); an in-memory cache of what it can fetch again is not state; [ADR-0008](docs/adr/0008-oidc-claim-types-in-commons-storage-in-apps.md)). Each app keeps its own bindings, secrets and configuration; nothing here reads an environment variable. Everything else stays in the app.
@@ -508,6 +556,7 @@ npm run lint        # ESLint; warnings fail
 npm run format      # Prettier (format:check in CI)
 npm run build       # dist/, as consumers get it
 npm run check:exports  # after build: imports every entry point from dist/ under plain Node
+npm run build:biome    # after bumping @biomejs/biome: regenerates the shared Biome configs
 ```
 
 ## Release

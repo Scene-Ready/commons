@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
+// JSON exports aren't modules: ./package.json, and ./biome-manifest.json, which Biome reads.
 const entries = Object.keys(pkg.exports).filter((key) => !key.endsWith('.json'));
 const failures = [];
 

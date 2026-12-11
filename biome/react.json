@@ -1,0 +1,36 @@
+{
+  "extends": ["./base.json"],
+  "linter": {
+    "domains": {
+      "react": "recommended"
+    },
+    "rules": {
+      "correctness": {
+        "noChildrenProp": "error",
+        "noComponentHookFactories": "error",
+        "noJsxNamespace": "error",
+        "noRenderReturnValue": "error",
+        "useExhaustiveDependencies": "error",
+        "useHookAtTopLevel": "error",
+        "useJsxKeyInIterable": "error",
+        "useReactAsyncServerFunction": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "error",
+        "noDangerouslySetInnerHtmlWithChildren": "error"
+      },
+      "style": {
+        "useComponentExportOnlyModules": {
+          "level": "error",
+          "options": {
+            "allowConstantExport": true
+          }
+        }
+      },
+      "suspicious": {
+        "noArrayIndexKey": "error",
+        "noReactStringRefs": "error"
+      }
+    }
+  }
+}
