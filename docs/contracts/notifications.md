@@ -173,11 +173,11 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
 - `defaults`: the user defaults.
   - `channels`: the Channels on by default.
   - `quietHours`: `{ start, end }` as 24-hour `HH:MM` in the user's time zone, or `null`.
-  - `timeZone`: IANA.
+  - `timeZone`: IANA, or `null` when the user never stored one. notifications acts on `America/Chicago` for a `null` zone, so the screen can tell "none stored" from a stored Chicago and offer the browser's zone.
   - `digest`: `{ at, via }`. `at` is `{ kind: 'time', time: 'HH:MM' }` or `{ kind: 'rollover', orgId }`, the org's Operational Day rollover. `via` is `email` or `push`.
   - `highBreaksQuiet`: whether `high` Urgency may break quiet hours.
 
-  All but `channels` are stored, not yet acted on. A user who has set none gets every Channel on, no quiet hours, `America/Chicago`, a Digest at `07:00` by email, and `highBreaksQuiet: true`; a field never set reads as its default.
+  All but `channels` are stored, not yet acted on. A user who has set none gets every Channel on, no quiet hours, no time zone (`null`), a Digest at `07:00` by email, and `highBreaksQuiet: true`; a field never set reads as its default.
 
 - `apps`: `{ app, categories }[]`, active Categories only; Retired categories are left out. Each Category has:
   - `id`: the full `<app>.<key>`.
@@ -197,12 +197,12 @@ auth turns App and org ids into names itself. `DeliveryMode` is `immediate`, `di
 
 One method per layer:
 
-| Method                                                     | Writes                                                                                            |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `setDefaults(userId, patch)`                               | Any of the user defaults. Shallow: each field given replaces the stored one whole.                |
-| `setCategory(userId, category, override \| null)`          | A Category override, `{ channels?, deliveryMode? }`. `null` clears it. `category` is the full id. |
-| `setMute(userId, { kind: 'app' \| 'org', target }, muted)` | An App or org Mute.                                                                               |
-| `setRequirement(actorUserId, orgId, category, required)`   | An org's Requirement. `actorUserId` is stored as `set_by`.                                        |
+| Method                                                     | Writes                                                                                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `setDefaults(userId, patch)`                               | Any of the user defaults. Shallow: each field given replaces the stored one whole. `timeZone` can't be `null`: a stored zone can be replaced, never cleared. |
+| `setCategory(userId, category, override \| null)`          | A Category override, `{ channels?, deliveryMode? }`. `null` clears it. `category` is the full id.                                                            |
+| `setMute(userId, { kind: 'app' \| 'org', target }, muted)` | An App or org Mute.                                                                                                                                          |
+| `setRequirement(actorUserId, orgId, category, required)`   | An org's Requirement. `actorUserId` is stored as `set_by`.                                                                                                   |
 
 `listRequirements(orgId)` returns the active Categories grouped by App, each `{ id, label, description?, required }`, for auth's org admin page.
 

@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.33.0 — 2026-12-10
+
+- `notifications`: **Breaking** for code that reads `UserDefaults.timeZone` or implements `Preferences` itself, such as a test double: `timeZone` is `string | null`, and `getSettings` answers `null` for a user who never stored a zone, so auth's settings screen can default to the browser's (home#67, auth#306). notifications still acts on `America/Chicago` for a `null` zone. `setDefaults` takes the new type `DefaultsPatch`, whose `timeZone` is a `string`: a stored zone can be replaced, never cleared, and `null` answers `invalid`.
+- `notifications/testing`: `createFakePreferences` answers `timeZone: null` for a new user, and `preferencesContract` checks that and that `setDefaults` refuses a `null` zone.
+
 ## 0.32.0 — 2026-12-10
 
 - `notifications`: **Breaking** for code that implements `Preferences` itself, such as a test double: each `CategorySettings` gains `digest`, the Manifest's `digest` rule (`never`, `allowed` or `default`), so the settings screen offers "Immediately" or "In my Digest" only where the Category can be digested (auth#306). An app that only types its binding changes nothing.

@@ -13,6 +13,7 @@ import {
   type CategoryOverride,
   type CategorySettings,
   type Channel,
+  type DefaultsPatch,
   type DeliveryMode,
   type Manifest,
   type MuteTarget,
@@ -144,7 +145,7 @@ export function createFakePreferences(): FakePreferences {
 }
 
 interface StoredUser {
-  defaults: Partial<UserDefaults>;
+  defaults: DefaultsPatch;
   overrides: Map<string, CategoryOverride>;
   mutedApps: Set<string>;
   mutedOrgs: Set<string>;
@@ -157,7 +158,7 @@ const REACHABLE: readonly Channel[] = ['email'];
 const DEFAULT_USER_DEFAULTS: UserDefaults = {
   channels: [...CHANNELS],
   quietHours: null,
-  timeZone: 'America/Chicago',
+  timeZone: null,
   digest: { at: { kind: 'time', time: '07:00' }, via: 'email' },
   highBreaksQuiet: true,
 };

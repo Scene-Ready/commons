@@ -60,7 +60,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       expect(settings.defaults).toEqual({
         channels: ['email', 'push', 'sms'],
         quietHours: null,
-        timeZone: 'America/Chicago',
+        timeZone: null,
         digest: { at: { kind: 'time', time: '07:00' }, via: 'email' },
         highBreaksQuiet: true,
       });
@@ -142,6 +142,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
 
     it.each([
       ['a time zone that isn’t one', { timeZone: 'Mars/Olympus' }],
+      ['no time zone', { timeZone: null }],
       ['a field that isn’t a default', { volume: 11 }],
       ['quiet hours that aren’t HH:MM', { quietHours: { start: '22:00', end: '7am' } }],
     ])('answers invalid for defaults with %s', async (_, patch) => {
