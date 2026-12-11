@@ -160,7 +160,6 @@ const DEFAULT_USER_DEFAULTS: UserDefaults = {
   quietHours: null,
   timeZone: null,
   digest: { at: { kind: 'time', time: '07:00' }, via: 'email' },
-  highBreaksQuiet: true,
 };
 
 /** The whole settings tab of one user, as notifications reads it. */
@@ -276,7 +275,6 @@ const DEFAULT_CHECKS: { [K in keyof UserDefaults]: [(value: unknown) => boolean,
     isDigestSchedule,
     "digest must be { at: { kind: 'time', time: HH:MM } or { kind: 'rollover', orgId }, via: email or push }",
   ],
-  highBreaksQuiet: [(v) => typeof v === 'boolean', 'highBreaksQuiet must be true or false'],
 };
 
 function defaultsIssues(patch: Record<string, unknown>): string[] {

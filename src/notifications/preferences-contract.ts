@@ -62,7 +62,6 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
         quietHours: null,
         timeZone: null,
         digest: { at: { kind: 'time', time: '07:00' }, via: 'email' },
-        highBreaksQuiet: true,
       });
       expect(settings.reachable).toEqual(['email']);
       expect(settings.mutes).toEqual({ apps: [], orgs: [] });
@@ -144,6 +143,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       ['a time zone that isn’t one', { timeZone: 'Mars/Olympus' }],
       ['no time zone', { timeZone: null }],
       ['a field that isn’t a default', { volume: 11 }],
+      ['highBreaksQuiet, no longer a default', { highBreaksQuiet: false }],
       ['quiet hours that aren’t HH:MM', { quietHours: { start: '22:00', end: '7am' } }],
     ])('answers invalid for defaults with %s', async (_, patch) => {
       const result = await prefs.setDefaults(userId, patch as never);

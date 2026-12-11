@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.36.0 — 2026-12-11
+
+- `notifications`: **Breaking** for code that reads or sets `UserDefaults.highBreaksQuiet` or implements `Preferences` itself: `highBreaksQuiet` is gone (notifications#58). `high` Urgency is never held, quiet hours included (notifications' ADR 0005), so there is nothing for it to choose. `setDefaults` answers `invalid` for it, as for any field that isn't a user default. Quiet hours are now acted on: a `normal` Notification that arrives in them is held, and what they held goes out as one email when they end.
+- `notifications/testing`: `createFakePreferences` drops `highBreaksQuiet`, and `preferencesContract` checks that `setDefaults` refuses it.
+
 ## 0.35.0 — 2026-12-11
 
 - `events`: New `isTypePattern(pattern)`: whether the Hub takes a Subscription type pattern, an exact event type or a prefix of one ending in `.*` (auth#310). It is the Hub's rule, moved here so auth's subscription editor checks patterns the same way. `docs/contracts/event-standard.md` now spells out the pattern grammar.
