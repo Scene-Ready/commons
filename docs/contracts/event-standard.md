@@ -68,7 +68,7 @@ The Hub acknowledges only after writing the event to its log, and treats a repea
 
 ## Delivery
 
-Each subscription has an HTTPS endpoint and a secret. The Hub POSTs the envelope as the body (`Content-Type: application/cloudevents+json`) with these headers:
+Each subscription has an HTTPS endpoint, a secret, and the type patterns it receives. A pattern is an exact event type, or a prefix of one ending in `.*` (`platform.*`, `platform.corrective_action.*`, `platform.corrective_action.closed.*`); a prefix matches every type that starts with its text up to the `.*`. `isTypePattern` says whether the Hub takes a pattern. The Hub POSTs the envelope as the body (`Content-Type: application/cloudevents+json`) with these headers:
 
 | Header             | Meaning                                               |
 | ------------------ | ----------------------------------------------------- |
