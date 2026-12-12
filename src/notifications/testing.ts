@@ -12,7 +12,6 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  OPERATIONAL_DAY_APP,
   type Category,
   type EmailInput,
   type Manifest,
@@ -22,6 +21,7 @@ import {
   type NotifyInput,
   type NotifyRequest,
   type NotifyRpcResult,
+  OPERATIONAL_DAY_APP,
   type OperationalDay,
   type OperationalDayResult,
   type RegisterResult,
