@@ -80,10 +80,16 @@ export type FeedbackPayload = Omit<FeedbackSubmission, 'snapshot' | 'context' | 
 };
 
 export type FeedbackError =
-  'invalid' | 'unauthorized' | 'forbidden' | 'unavailable' | 'too_large' | 'unsupported_type';
+  | 'invalid'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'unavailable'
+  | 'too_large'
+  | 'unsupported_type';
 
 export type FeedbackResult =
-  { ok: true; id: string } | { ok: false; error: FeedbackError; message: string };
+  | { ok: true; id: string }
+  | { ok: false; error: FeedbackError; message: string };
 
 /** The feedback Worker's `Intake` entrypoint as an App sees it over `FEEDBACK`, or a stub with the same method. */
 export interface FeedbackBinding {

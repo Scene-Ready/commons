@@ -6,12 +6,11 @@
  */
 
 import {
-  CHANNELS,
-  validateManifest,
   type Category,
   type CategoryChoice,
   type CategoryOverride,
   type CategorySettings,
+  CHANNELS,
   type Channel,
   type DefaultsPatch,
   type DeliveryMode,
@@ -22,6 +21,7 @@ import {
   type RequirementSetting,
   type Settings,
   type UserDefaults,
+  validateManifest,
 } from './index.js';
 
 /**
@@ -134,10 +134,12 @@ export function createFakePreferences(): FakePreferences {
       const required = requirements.get(orgId) ?? new Set<string>();
       return [...registry.values()].map((manifest) => ({
         app: manifest.app,
-        categories: Object.entries(manifest.categories).map(([key, rules]): RequirementSetting => ({
-          ...labelOf(`${manifest.app}.${key}`, rules),
-          required: required.has(`${manifest.app}.${key}`),
-        })),
+        categories: Object.entries(manifest.categories).map(
+          ([key, rules]): RequirementSetting => ({
+            ...labelOf(`${manifest.app}.${key}`, rules),
+            required: required.has(`${manifest.app}.${key}`),
+          }),
+        ),
       }));
     },
   };

@@ -1,11 +1,11 @@
 import {
+  type ChangeEvent,
+  type FormEvent,
+  type MouseEvent,
   useEffect,
   useId,
   useRef,
   useState,
-  type ChangeEvent,
-  type FormEvent,
-  type MouseEvent,
 } from 'react';
 import {
   encodeFeedbackForm,

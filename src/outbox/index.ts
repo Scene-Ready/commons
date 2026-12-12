@@ -6,18 +6,18 @@
  */
 export { nextAttemptAt } from './backoff.js';
 export {
-  listRejected,
-  listStuck,
-  outboxStatements,
-  resendRejected,
-  sendPending,
-  STUCK_AFTER_ATTEMPTS,
-  sweepOutbox,
   type D1DatabaseLike,
   type D1StatementLike,
   type HubPublish,
+  listRejected,
+  listStuck,
+  outboxStatements,
   type RejectedEvent,
+  resendRejected,
   type SendResult,
+  STUCK_AFTER_ATTEMPTS,
   type StuckEvent,
+  sendPending,
+  sweepOutbox,
 } from './outbox.js';
 export { OUTBOX_SCHEMA_VERSION } from './schema.js';

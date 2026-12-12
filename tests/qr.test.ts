@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
 import jsQR from 'jsqr';
-import { brandedQr, brandedQrSvg, qrPathData, SCENE_READY_LOGO, type BrandedQr } from '../src/qr';
+import { describe, expect, it } from 'vitest';
+import { type BrandedQr, brandedQr, brandedQrSvg, qrPathData, SCENE_READY_LOGO } from '../src/qr';
 
 /** Pixels per module when a code is drawn for the decoder. */
 const PX = 6;

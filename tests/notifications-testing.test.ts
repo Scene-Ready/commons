@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defineNotifications, notify, type EmailInput } from '../src/notifications/index.js';
+import { defineNotifications, type EmailInput, notify } from '../src/notifications/index.js';
 import { createFakeNotify, notifyContract } from '../src/notifications/testing.js';
 
 notifyContract('createFakeNotify', async () => ({

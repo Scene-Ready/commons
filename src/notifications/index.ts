@@ -7,7 +7,7 @@
  * `docs/contracts/notifications.md`.
  */
 
-import { isNonEmptyString, isObject, isOneLine, isParagraphs, type Fields } from './fields.js';
+import { type Fields, isNonEmptyString, isObject, isOneLine, isParagraphs } from './fields.js';
 import type { NotifyRpc } from './notify.js';
 
 /** A link button: `url` must be http or https. */
@@ -49,7 +49,8 @@ export type EmailInput = {
 } & ({ layout: 'message'; content: MessageContent } | { layout: 'alert'; content: AlertContent });
 
 export type SendResult =
-  { ok: true; id: string } | { ok: false; reason: 'suppressed' | 'invalid' | 'send_failed' };
+  | { ok: true; id: string }
+  | { ok: false; reason: 'suppressed' | 'invalid' | 'send_failed' };
 
 /**
  * The notifications Worker as an App sees it over its `NOTIFY` service binding.

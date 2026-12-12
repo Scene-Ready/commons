@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  scrubEvent,
   type Analytics,
   type AnalyticsEvent,
   type ConsentLevel,
   type ScrubOptions,
+  scrubEvent,
 } from '../src/analytics';
 import { createFakeAnalytics } from '../src/analytics/testing';
 

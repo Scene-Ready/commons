@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 import { brandedQr, logoTransform, plateRadius, qrPathData } from './brandedQr.js';
 import type { BrandedQrOptions } from './types.js';
 

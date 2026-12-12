@@ -12,24 +12,24 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  manifestHash,
-  validateEmailInput,
-  validateManifest,
-  validateNotifyInput,
   type Category,
   type EmailInput,
   type Manifest,
   type MessageContent,
+  manifestHash,
   type Notify,
   type NotifyInput,
   type NotifyRequest,
   type NotifyRpcResult,
   type RegisterResult,
   type SendResult,
+  validateEmailInput,
+  validateManifest,
+  validateNotifyInput,
 } from './index.js';
 
+export { type PreferencesFixture, preferencesContract } from './preferences-contract.js';
 export { createFakePreferences, type FakePreferences } from './preferences-fake.js';
-export { preferencesContract, type PreferencesFixture } from './preferences-contract.js';
 
 export interface FakeNotifyOptions {
   /** The App on the binding, its `props.app`: `register` refuses a Manifest that names another. */

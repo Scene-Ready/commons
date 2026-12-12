@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HEADER,
-  TEST_ORG_ID,
   cursorAt,
+  type EventEnvelope,
+  HEADER,
   isEventType,
   isTypePattern,
   newEventId,
   signBody,
   signingKey,
+  TEST_ORG_ID,
   validateDraft,
   validateEvent,
   verifyDelivery,
-  type EventEnvelope,
 } from '../src/events';
 
 const NOW = Date.parse('2026-11-20T18:00:00Z');

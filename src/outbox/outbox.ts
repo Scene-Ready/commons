@@ -1,8 +1,8 @@
 import {
-  validateDraft,
   type EventDraft,
   type EventsHub,
   type PublishResult,
+  validateDraft,
 } from '../events/index.js';
 import { nextAttemptAt } from './backoff.js';
 

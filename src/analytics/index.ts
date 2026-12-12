@@ -5,7 +5,7 @@
  * idle; with Do Not Track, Global Privacy Control or no key it never loads.
  */
 
-import { createAnalytics, OFF, type Analytics, type AnalyticsOptions } from './client.js';
+import { type Analytics, type AnalyticsOptions, createAnalytics, OFF } from './client.js';
 
 export type {
   Analytics,
@@ -16,7 +16,7 @@ export type {
   PageviewExtra,
   SignedInAnalytics,
 } from './client.js';
-export { scrubEvent, type AnalyticsEvent, type ScrubOptions } from './scrub.js';
+export { type AnalyticsEvent, type ScrubOptions, scrubEvent } from './scrub.js';
 
 /** The browser globals the client reads; absent on the server and in Workers. */
 interface BrowserGlobals {

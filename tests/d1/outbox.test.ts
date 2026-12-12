@@ -1,17 +1,17 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newEventId, type EventDraft, type EventsHub, type PublishResult } from '../../src/events';
+import { type EventDraft, type EventsHub, newEventId, type PublishResult } from '../../src/events';
 import {
+  type D1StatementLike,
   listRejected,
   listStuck,
   nextAttemptAt,
   OUTBOX_SCHEMA_VERSION,
   outboxStatements,
   resendRejected,
-  sendPending,
   STUCK_AFTER_ATTEMPTS,
+  sendPending,
   sweepOutbox,
-  type D1StatementLike,
 } from '../../src/outbox';
 
 const NOW = Date.parse('2026-11-21T12:00:00Z');

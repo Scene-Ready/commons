@@ -1,5 +1,5 @@
-import { parseRef } from '../refs/index.js';
 import { APP_KEY, APP_KEY_PATTERN, SNAKE_CASE_PATTERN } from '../refs/grammar.js';
+import { parseRef } from '../refs/index.js';
 
 /**
  * The event envelope every Scene Ready app publishes and receives: CloudEvents
