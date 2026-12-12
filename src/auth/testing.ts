@@ -10,12 +10,12 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  EXISTING_IDS_LIMIT,
-  ORG_NAMES_LIMIT,
   type Contact,
   type DirectoryUser,
+  EXISTING_IDS_LIMIT,
   type FeedbackDirectory,
   type NotificationsDirectory,
+  ORG_NAMES_LIMIT,
   type OrgMember,
   type OrgSummary,
 } from './index.js';

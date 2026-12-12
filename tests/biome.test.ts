@@ -141,6 +141,16 @@ describe('base', () => {
     expect(result.diagnostics).toEqual([]);
     expect(result.status).toBe(0);
   });
+
+  // typescript-eslint has no-non-null-assertion in `strict` only: a repo that wants it adds it.
+  it('passes a non-null assertion', () => {
+    const result = biomeCi('base', {
+      'first.ts': 'export function first(xs: string[]) {\n  return xs.at(0)!;\n}\n',
+    });
+
+    expect(result.diagnostics).toEqual([]);
+    expect(result.status).toBe(0);
+  });
 });
 
 describe('react', () => {

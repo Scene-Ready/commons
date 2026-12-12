@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.38.0 — 2026-12-11
+
+- `configs/base`: `noNonNullAssertion` is off (commons#112). It is in Biome's recommended set, but `typescript-eslint` has it only in `strict`, so code that passed ESLint failed on every `x!`. A repo that wants it turns it on in its own `biome.json`, as the README shows.
+- The package itself now lints and formats with Biome and builds with TypeScript 7 (commons#112). `dist/` holds the same files and types.
+
 ## 0.37.0 — 2026-12-11
 
 - `configs/base` and `configs/react`: New shared Biome configs that every repo extends from `biome.json` (`"extends": ["@scene-ready/commons/configs/base"]`), so lint and format rules are decided once (commons#111). `base` sets the house style (single quotes, 100 columns, semicolons, trailing commas), formats code, JSON and CSS but not Markdown or YAML, and lints with Biome's recommended rules plus what `@eslint/js` and `typescript-eslint` `recommended` enforced, every one at `error`. `react` adds the React domain and `useComponentExportOnlyModules`. Published through `biome-manifest.json`; needs `@biomejs/biome` 2.6 or later, a new optional peer dependency.

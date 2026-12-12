@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  followStep,
   type FollowInput,
   type FollowRecord,
   type FollowStep,
+  followStep,
 } from '../src/oidc/follow';
 
 const MIN = 60_000;

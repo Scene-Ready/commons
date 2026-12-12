@@ -2,18 +2,18 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   defineNotifications,
-  notify,
-  register,
-  manifestHash,
-  validateEmailInput,
   type EmailInput,
-  validateManifest,
-  validateNotifyInput,
   type Manifest,
+  manifestHash,
   type NotifyInput,
   type NotifyRequest,
   type NotifyRpcResult,
+  notify,
   type RegisterResult,
+  register,
+  validateEmailInput,
+  validateManifest,
+  validateNotifyInput,
 } from '../src/notifications';
 
 const message: EmailInput = {
@@ -394,8 +394,8 @@ describe('the notify() client', () => {
   /** A NOTIFY binding that answers each notify() call in turn. */
   function fakeNotify(answers: NotifyRpcResult[], registerAnswer = registered) {
     return {
-      notify: vi.fn<(request: NotifyRequest) => Promise<NotifyRpcResult>>(async () =>
-        answers.shift()!,
+      notify: vi.fn<(request: NotifyRequest) => Promise<NotifyRpcResult>>(
+        async () => answers.shift()!,
       ),
       register: vi.fn<(manifest: Manifest) => Promise<RegisterResult>>(async () => registerAnswer),
     };

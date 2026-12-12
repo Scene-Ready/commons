@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 import { brandedQr, logoTransform, plateRadius, qrPathData } from './brandedQr.js';
 import type { BrandedQrOptions } from './types.js';
 
@@ -63,6 +63,7 @@ export function QrCode({
           />
           <g transform={logoTransform(plate)} shapeRendering="geometricPrecision">
             {plate.logo.paths.map((p, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the logo's paths are fixed and never reorder.
               <path key={i} d={p.d} fill={p.fill} />
             ))}
           </g>

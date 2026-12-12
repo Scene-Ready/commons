@@ -507,7 +507,7 @@ commons publishes two Biome configs, so every repo lints and formats the same wa
 - **`configs/base`**: every repo.
   - **House style:** single quotes, a 100-column line, semicolons, trailing commas everywhere, two-space indents. Most repos' `.prettierrc` already said single quotes and 100 columns, so the fewest files change. CSS strings take single quotes too, as Prettier's `singleQuote` gave them.
   - **Formats** code, JSON and CSS. Markdown and YAML are left as written until Biome marks those formatters stable.
-  - **Lints with** Biome's recommended rules, plus what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript. Nothing is stricter than ESLint was, with two small exceptions. `noCommonJs` also flags `module.exports` in a `.js` file, which an ESM package can't run anyway. And Biome's test rules (no `.only`, no exports from a test file), which Biome turns on by itself wherever vitest is a dependency, run at `error` rather than as warnings. `no-empty` has no counterpart: Biome's `noEmptyBlockStatements` also flags `() => {}`.
+  - **Lints with** Biome's recommended rules, plus what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript. It leaves off `noNonNullAssertion`: `typescript-eslint` has it only in `strict`, and tests lean on `!`. Biome's recommended set is otherwise a little stricter than ESLint's in places, such as `noGlobalIsNan`, `noCommaOperator` and `noAssignInExpressions` outside conditions; in commons those came to a handful of findings. `noCommonJs` also flags `module.exports` in a `.js` file, which an ESM package can't run anyway. And Biome's test rules (no `.only`, no exports from a test file), which Biome turns on by itself wherever vitest is a dependency, run at `error` rather than as warnings. `no-empty` has no counterpart: Biome's `noEmptyBlockStatements` also flags `() => {}`.
 - **`configs/react`**: React repos, in place of `base`, which it extends. It turns on the React domain (the hooks rules among it) and `useComponentExportOnlyModules`, react-refresh's `only-export-components` with constant exports allowed, as its `vite` preset had it.
 
 Every rule either config turns on runs at `error`, so a finding fails `biome ci`, which is what CI runs. There are no warnings to ignore.
@@ -552,8 +552,8 @@ Planned next, each behind its own entry point: `m2m` (API errors; client-credent
 npm install
 npm test            # Vitest: Node, plus the fake issuer and the outbox on real D1 in workerd
 npm run typecheck   # tsc over src and tests; src also as Node resolves it (NodeNext)
-npm run lint        # ESLint; warnings fail
-npm run format      # Prettier (format:check in CI)
+npm run lint        # biome check: lint, format and import order, with configs/react (biome.json); warnings fail
+npm run format      # biome format --write (format:check in CI); npx biome check --write . also sorts imports
 npm run build       # dist/, as consumers get it
 npm run check:exports  # after build: imports every entry point from dist/ under plain Node
 npm run build:biome    # after bumping @biomejs/biome: regenerates the shared Biome configs

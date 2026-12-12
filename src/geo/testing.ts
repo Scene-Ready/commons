@@ -11,8 +11,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  GEO_BATCH_MAX,
   type ErrorCode,
+  GEO_BATCH_MAX,
   type GeoBinding,
   type GeocodeBatch,
   type GeocodeManyRequest,

@@ -59,6 +59,12 @@ const ESLINT_RECOMMENDED_EXTRAS = [
   'suspicious/noConstantBinaryExpressions', // no-constant-binary-expression
 ];
 
+// Rules in Biome's recommended set that @eslint/js and typescript-eslint
+// `recommended` don't enforce and that would fail code those passed, turned
+// off. noNonNullAssertion is typescript-eslint's no-non-null-assertion, which
+// only its `strict` set has; a repo that wants it turns it on (commons#112).
+const STRICTER_THAN_ESLINT = ['style/noNonNullAssertion'];
+
 // Biome turns its test domain on by itself wherever vitest is a dependency,
 // at each rule's own severity (`warn` for noFocusedTests), so base lists the
 // domain's recommended rules at `error` rather than leave warnings.
@@ -148,7 +154,8 @@ function ruleSet(entries) {
   const rules = {};
   for (const [name, setting] of entries.toSorted(([a], [b]) => a.localeCompare(b))) {
     const [group, rule] = name.split('/');
-    (rules[group] ??= {})[rule] = setting;
+    rules[group] ??= {};
+    rules[group][rule] = setting;
   }
   return rules;
 }
@@ -174,9 +181,14 @@ async function build() {
       enabled: true,
       rules: {
         preset: 'recommended',
-        ...ruleSet(
-          asErrors([...new Set([...recommended, ...ESLINT_RECOMMENDED_EXTRAS, ...tests])]),
-        ),
+        ...ruleSet([
+          ...asErrors(
+            [...new Set([...recommended, ...ESLINT_RECOMMENDED_EXTRAS, ...tests])].filter(
+              (name) => !STRICTER_THAN_ESLINT.includes(name),
+            ),
+          ),
+          ...STRICTER_THAN_ESLINT.map((name) => [name, 'off']),
+        ]),
       },
     },
     overrides: [

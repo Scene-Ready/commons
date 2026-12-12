@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeFeedbackForm,
   encodeFeedbackForm,
-  submitFeedback,
   type FeedbackBinding,
   type FeedbackPayload,
   type FeedbackResult,
   type FeedbackSubmission,
+  submitFeedback,
 } from '../src/feedback';
 
 const payload: FeedbackPayload = {

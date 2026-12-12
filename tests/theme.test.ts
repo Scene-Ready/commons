@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  THEME_COOKIE,
   onThemeChange,
   readThemePreference,
   resolveTheme,
   setThemePreference,
+  THEME_COOKIE,
+  type ThemePreference,
   themeAttribute,
   themeCookie,
   themeHeadScript,
-  type ThemePreference,
 } from '../src/theme/index.js';
 
 describe('readThemePreference', () => {

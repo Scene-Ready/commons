@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -61,6 +62,29 @@ async function fillIn(
   await user.click(screen.getByLabelText('Bug'));
   await user.click(screen.getByLabelText('Message'));
   await user.paste(message);
+}
+
+/** An app's menu button that opens the dialog, as an app mounts it. */
+// biome-ignore lint/style/useComponentExportOnlyModules: a test file, never hot-reloaded.
+function App({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Help
+      </button>
+      <FeedbackDialog
+        open={open}
+        onOpenChange={(next) => {
+          onOpenChange(next);
+          setOpen(next);
+        }}
+        route="/roster"
+        appVersion="1.4.2"
+        onSubmit={() => Promise.resolve({ ok: true, id: 'fb_1' })}
+      />
+    </>
+  );
 }
 
 describe('FeedbackDialog', () => {
@@ -245,28 +269,6 @@ describe('FeedbackDialog', () => {
     const [first, second] = await Promise.all(onSubmit.mock.calls.map(([form]) => decoded(form)));
     expect(second!.clientSubmissionId).not.toBe(first!.clientSubmissionId);
   });
-
-  /** An app's menu button that opens the dialog, as an app mounts it. */
-  function App({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
-    const [open, setOpen] = useState(false);
-    return (
-      <>
-        <button type="button" onClick={() => setOpen(true)}>
-          Help
-        </button>
-        <FeedbackDialog
-          open={open}
-          onOpenChange={(next) => {
-            onOpenChange(next);
-            setOpen(next);
-          }}
-          route="/roster"
-          appVersion="1.4.2"
-          onSubmit={() => Promise.resolve({ ok: true, id: 'fb_1' })}
-        />
-      </>
-    );
-  }
 
   async function openFromMenu() {
     const onOpenChange = vi.fn<(open: boolean) => void>();

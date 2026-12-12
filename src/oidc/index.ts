@@ -8,9 +8,10 @@
  * signature, so `finishSignIn` and `refresh` verify it with jose against the
  * cached JWKS.
  */
+
+import { createRemoteJWKSet, errors, customFetch as joseFetch, jwtVerify } from 'jose';
 import * as oauth from 'oauth4webapi';
-import { createRemoteJWKSet, customFetch as joseFetch, errors, jwtVerify } from 'jose';
-import { parseIdentity, type Entitlements, type Identity, type TokenSet } from './claims.js';
+import { type Entitlements, type Identity, parseIdentity, type TokenSet } from './claims.js';
 
 export * from './claims.js';
 export * from './follow.js';
@@ -42,7 +43,8 @@ export interface PendingSignIn {
 }
 
 export type StartSignInResult =
-  { ok: true; url: string; pending: PendingSignIn } | { ok: false; reason: 'unavailable' };
+  | { ok: true; url: string; pending: PendingSignIn }
+  | { ok: false; reason: 'unavailable' };
 
 export type FinishSignInResult =
   | { ok: true; tokens: TokenSet; returnTo: string }
@@ -70,7 +72,8 @@ export type UserInfoResult =
   | { ok: false; reason: 'not_signed_in' | 'invalid' | 'unavailable' };
 
 export type SetActiveOrganizationResult =
-  { ok: true } | { ok: false; reason: 'not_member' | 'not_signed_in' | 'unavailable' };
+  | { ok: true }
+  | { ok: false; reason: 'not_member' | 'not_signed_in' | 'unavailable' };
 
 export type RevokeResult = { ok: true } | { ok: false; reason: 'unavailable' };
 
@@ -88,10 +91,12 @@ export interface VerifiedAccessToken {
 }
 
 export type VerifyAccessTokenResult =
-  ({ ok: true } & VerifiedAccessToken) | { ok: false; reason: 'invalid' | 'unavailable' };
+  | ({ ok: true } & VerifiedAccessToken)
+  | { ok: false; reason: 'invalid' | 'unavailable' };
 
 export type ClientCredentialsTokenResult =
-  { ok: true; accessToken: string; expiresAt: number } | { ok: false; reason: 'unavailable' };
+  | { ok: true; accessToken: string; expiresAt: number }
+  | { ok: false; reason: 'unavailable' };
 
 export interface OidcClient {
   /**

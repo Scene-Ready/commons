@@ -1,17 +1,17 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newEventId, type EventDraft, type EventsHub, type PublishResult } from '../../src/events';
+import { type EventDraft, type EventsHub, newEventId, type PublishResult } from '../../src/events';
 import {
+  type D1StatementLike,
   listRejected,
   listStuck,
   nextAttemptAt,
   OUTBOX_SCHEMA_VERSION,
   outboxStatements,
   resendRejected,
-  sendPending,
   STUCK_AFTER_ATTEMPTS,
+  sendPending,
   sweepOutbox,
-  type D1StatementLike,
 } from '../../src/outbox';
 
 const NOW = Date.parse('2026-11-21T12:00:00Z');
@@ -118,7 +118,13 @@ describe('outboxStatements', () => {
 
   /** env.DB, counting the statements prepared through it. */
   function countingDb() {
-    const db = { prepared: 0, prepare: (q: string) => (db.prepared++, env.DB.prepare(q)) };
+    const db = {
+      prepared: 0,
+      prepare: (q: string) => {
+        db.prepared++;
+        return env.DB.prepare(q);
+      },
+    };
     return db;
   }
 

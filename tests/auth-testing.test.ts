@@ -1,13 +1,13 @@
 import {
-  EXISTING_IDS_LIMIT,
-  ORG_NAMES_LIMIT,
-  SEARCH_ORGS_LIMIT,
   type Contact,
   type DirectoryUser,
+  EXISTING_IDS_LIMIT,
   type FeedbackDirectory,
   type NotificationsDirectory,
+  ORG_NAMES_LIMIT,
   type OrgMember,
   type OrgSummary,
+  SEARCH_ORGS_LIMIT,
 } from '../src/auth/index.js';
 import { directoryContract, feedbackDirectoryContract } from '../src/auth/testing.js';
 

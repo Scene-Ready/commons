@@ -1,11 +1,11 @@
 import {
+  type ChangeEvent,
+  type FormEvent,
+  type MouseEvent,
   useEffect,
   useId,
   useRef,
   useState,
-  type ChangeEvent,
-  type FormEvent,
-  type MouseEvent,
 } from 'react';
 import {
   encodeFeedbackForm,
@@ -377,6 +377,7 @@ export function FeedbackDialog({
                 <ul className="mt-1 flex flex-col gap-1">
                   {draft.files.map((file, index) => (
                     <li
+                      // biome-ignore lint/suspicious/noArrayIndexKey: two picked files can share a name, and each item holds no state.
                       key={`${index}-${file.name}`}
                       className="flex items-center justify-between gap-3 rounded-md bg-neutral-surface pl-3 text-sm text-primary"
                     >
@@ -405,6 +406,7 @@ export function FeedbackDialog({
               {refusals.length > 0 && (
                 <ul id={`${ids}-refusals`}>
                   {refusals.map((refusal, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: refusals can repeat, and each item holds no state.
                     <li key={index} className="field-error">
                       <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor">
                         <path d="M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm-.75 4h1.5v5h-1.5V6zm0 6.5h1.5V14h-1.5v-1.5z" />

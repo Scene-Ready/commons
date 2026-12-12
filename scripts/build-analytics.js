@@ -8,8 +8,8 @@
 //   as one module exporting `startAnalytics`; it imports analytics-posthog.js,
 //   next to it, when the browser is idle.
 
-import { build } from 'esbuild';
 import { copyFileSync, mkdirSync } from 'node:fs';
+import { build } from 'esbuild';
 
 const shared = {
   bundle: true,

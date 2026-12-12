@@ -3,7 +3,7 @@
  * an App declares in its Manifest. The contract is `docs/contracts/notifications.md`.
  */
 
-import { isNonEmptyString, isObject, isOneLine, isParagraphs, type Fields } from './fields.js';
+import { type Fields, isNonEmptyString, isObject, isOneLine, isParagraphs } from './fields.js';
 
 export const CHANNELS = ['email', 'push', 'sms'] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -69,7 +69,9 @@ export type NotifyReason = (typeof NOTIFY_REASONS)[number];
 export type Invalid = { ok: false; reason: 'invalid'; issues: string[] };
 
 export type NotifyResult =
-  { ok: true; id: string } | Invalid | { ok: false; reason: Exclude<NotifyReason, 'invalid'> };
+  | { ok: true; id: string }
+  | Invalid
+  | { ok: false; reason: Exclude<NotifyReason, 'invalid'> };
 
 /** What the client sends over `NOTIFY.notify`. Apps call `notify()`, never the RPC. */
 export type NotifyRequest = NotifyInput & { manifestHash: string };
@@ -78,7 +80,8 @@ export type NotifyRequest = NotifyInput & { manifestHash: string };
 export type NotifyRpcResult = NotifyResult | { ok: false; reason: 'manifest_required' };
 
 export type RegisterResult =
-  { ok: true; hash: string; active: string[]; retired: string[] } | Invalid;
+  | { ok: true; hash: string; active: string[]; retired: string[] }
+  | Invalid;
 
 export type ManifestValidation = { ok: true; manifest: Manifest } | { ok: false; issues: string[] };
 
@@ -210,7 +213,9 @@ export async function manifestHash(manifest: Manifest): Promise<string> {
 }
 
 export type NotifyInputValidation<K extends string = string> =
-  { ok: true; input: NotifyInput<K> } | Invalid | { ok: false; reason: 'unknown_category' };
+  | { ok: true; input: NotifyInput<K> }
+  | Invalid
+  | { ok: false; reason: 'unknown_category' };
 
 /** ISO 8601 date-time with an offset: seconds and fractions optional. */
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
@@ -259,7 +264,9 @@ export function validateNotifyInput<M extends Manifest>(
   }
   if (
     expiresAt !== undefined &&
-    (typeof expiresAt !== 'string' || !DATE_TIME.test(expiresAt) || isNaN(Date.parse(expiresAt)))
+    (typeof expiresAt !== 'string' ||
+      !DATE_TIME.test(expiresAt) ||
+      Number.isNaN(Date.parse(expiresAt)))
   ) {
     issues.push(
       'expiresAt must be an ISO 8601 date-time with an offset, such as 2026-12-08T19:45:00Z',
