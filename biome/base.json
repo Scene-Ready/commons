@@ -184,7 +184,7 @@
         "noCommonJs": "error",
         "noDescendingSpecificity": "error",
         "noNamespace": "error",
-        "noNonNullAssertion": "error",
+        "noNonNullAssertion": "off",
         "useArrayLiterals": "error",
         "useAsConstAssertion": "error",
         "useConst": "error",
