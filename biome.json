@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "extends": ["./biome/react.json"],
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "includes": ["**", "!package-lock.json"] },
+  "files": { "includes": ["!package-lock.json"] },
   "overrides": [
     {
       "includes": ["src/**"],
