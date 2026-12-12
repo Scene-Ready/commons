@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.39.0 — 2026-12-11
+
+- `notifications`: **Breaking** for code that implements `Notify` itself, such as a test double: `Notify` gains `setOperationalDay(orgId, { dayStart, timeZone })` (commons#115, notifications#59), so the Platform can tell notifications an org's Operational Day and a `rollover` Digest can go out at the shift change. It answers `{ ok: true }`, or `{ ok: false, reason: 'invalid' | 'forbidden' }`: `dayStart` is `HH:MM`, `timeZone` an IANA zone, and only the Platform (`props.app === 'platform'`, `OPERATIONAL_DAY_APP`) may call it. A later call replaces an earlier one, and the zone is stored under its canonical name. New client `setOperationalDay(binding, orgId, day)`, which makes no call for a malformed day, and `validateOperationalDay(orgId, day)`, which the client and notifications both run. An app that only types its binding changes nothing.
+- `notifications/testing`: **Breaking** for callers of `notifyContract`: `NotifyFixture` gains `otherApp` (the same Notify bound as an App other than `platform`) and `operationalDay(orgId)` (the day stored for an org, or `null`), and the suite checks that a valid day is stored, a later one replaces it, `00:00` and `23:59` are accepted, a zone is stored under its canonical name, a malformed `dayStart` or unknown time zone is `invalid`, and another App is `forbidden` before its day is checked. `notifyContract`'s `notify` must be bound as `platform`. `createFakeNotify` answers `setOperationalDay` with `forbidden` unless its App is `platform`, and keeps the last day per org, read with `operationalDay(orgId)`.
+
 ## 0.38.0 — 2026-12-11
 
 - `configs/base`: `noNonNullAssertion` is off (commons#112). It is in Biome's recommended set, but `typescript-eslint` has it only in `strict`, so code that passed ESLint failed on every `x!`. A repo that wants it turns it on in its own `biome.json`, as the README shows.

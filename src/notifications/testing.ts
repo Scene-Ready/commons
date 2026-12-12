@@ -21,11 +21,15 @@ import {
   type NotifyInput,
   type NotifyRequest,
   type NotifyRpcResult,
+  OPERATIONAL_DAY_APP,
+  type OperationalDay,
+  type OperationalDayResult,
   type RegisterResult,
   type SendResult,
   validateEmailInput,
   validateManifest,
   validateNotifyInput,
+  validateOperationalDay,
 } from './index.js';
 
 export { type PreferencesFixture, preferencesContract } from './preferences-contract.js';
@@ -42,7 +46,9 @@ export interface FakeNotifyOptions {
  * `validateManifest` for the App, and `notify` with `validateNotifyInput`
  * against the Manifest registered under the request's hash, answering
  * `manifest_required` for a hash it doesn't know and `invalid` for one whose
- * Manifest `register` refused. It models no Preferences,
+ * Manifest `register` refused. `setOperationalDay` answers `forbidden` unless
+ * the fake's App is `platform`, checks the day with `validateOperationalDay`,
+ * and keeps the last one per org. It models no Preferences,
  * Directory or Policy: a valid Notification under a registered Manifest is
  * always `{ ok: true, id }`, and no Category ever retires.
  */
@@ -53,6 +59,8 @@ export interface FakeNotify extends Notify {
   readonly notifications: readonly NotifyInput[];
   /** Each Manifest registered, once each, in the order first registered. */
   readonly manifests: readonly Manifest[];
+  /** The Operational Day last set for an org, or `null` for none. */
+  operationalDay(orgId: string): OperationalDay | null;
   /** Puts an address on the Suppression list: `sendEmail` to it, in any case, answers `suppressed`. */
   suppress(address: string): this;
   /** Makes the email provider refuse sends to an address, in any case: `sendEmail` answers `send_failed`. */
@@ -68,11 +76,16 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
   const failing = new Set<string>();
   const emails: EmailInput[] = [];
   const notifications: NotifyInput[] = [];
+  const operationalDays = new Map<string, OperationalDay>();
   const fake: FakeNotify = {
     emails,
     notifications,
     get manifests() {
       return [...byHash.values()].filter((m): m is Manifest => !('issues' in m));
+    },
+    operationalDay(orgId) {
+      const day = operationalDays.get(orgId);
+      return day ? { ...day } : null;
     },
     suppress(address) {
       suppressed.add(address.toLowerCase());
@@ -104,6 +117,13 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       notifications.push(checked.input);
       return { ok: true, id: crypto.randomUUID() };
     },
+    async setOperationalDay(orgId, day): Promise<OperationalDayResult> {
+      if (app !== OPERATIONAL_DAY_APP) return { ok: false, reason: 'forbidden' };
+      const checked = validateOperationalDay(orgId, day);
+      if (!checked) return { ok: false, reason: 'invalid' };
+      operationalDays.set(orgId, checked);
+      return { ok: true };
+    },
     async register(manifest): Promise<RegisterResult> {
       const checked = validateManifest(manifest, app);
       if (!checked.ok) {
@@ -126,7 +146,7 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
 
 /** The `Notify` under test and the addresses it treats each way, however it was set up. */
 export interface NotifyFixture {
-  /** Bound with `props.app` set to `app` and an http(s) `props.origin`. */
+  /** Bound with `props.app` set to `app` and an http(s) `props.origin`. `app` must be `platform`, which may set an Operational Day. */
   notify: Notify;
   app: string;
   /** An address a valid email is sent to. */
@@ -135,6 +155,10 @@ export interface NotifyFixture {
   suppressed: string;
   /** An address the email provider refuses. */
   failing: string;
+  /** The same Notify bound as an App other than `platform`, which may not set an Operational Day. */
+  otherApp: Notify;
+  /** The Operational Day stored for an org, as the Worker keeps it, or `null` for none. */
+  operationalDay(orgId: string): Promise<OperationalDay | null>;
 }
 
 /**
@@ -252,6 +276,75 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
       expect(issuesOf(await fixture.notify.notify(request))).toHaveLength(2);
     });
 
+    it('stores an org’s Operational Day set by the Platform', async () => {
+      const orgId = uniqueOrg();
+      expect(await fixture.notify.setOperationalDay(orgId, shiftChange)).toEqual({ ok: true });
+      expect(await fixture.operationalDay(orgId)).toEqual(shiftChange);
+    });
+
+    it.each([
+      ['the first minute of the day', { dayStart: '00:00', timeZone: 'America/Chicago' }],
+      ['the last minute of the day', { dayStart: '23:59', timeZone: 'UTC' }],
+    ])('stores a dayStart at %s', async (_, day) => {
+      const orgId = uniqueOrg();
+      expect(await fixture.notify.setOperationalDay(orgId, day)).toEqual({ ok: true });
+      expect(await fixture.operationalDay(orgId)).toEqual(day);
+    });
+
+    it('stores a time zone under its canonical name', async () => {
+      const orgId = uniqueOrg();
+      await fixture.notify.setOperationalDay(orgId, {
+        ...shiftChange,
+        timeZone: 'america/chicago',
+      });
+      expect(await fixture.operationalDay(orgId)).toEqual(shiftChange);
+    });
+
+    it('replaces an org’s Operational Day with a later one', async () => {
+      const orgId = uniqueOrg();
+      const later: OperationalDay = { dayStart: '18:30', timeZone: 'America/Denver' };
+      await fixture.notify.setOperationalDay(orgId, shiftChange);
+      expect(await fixture.notify.setOperationalDay(orgId, later)).toEqual({ ok: true });
+      expect(await fixture.operationalDay(orgId)).toEqual(later);
+    });
+
+    it('answers forbidden to any App but the Platform, and stores nothing', async () => {
+      const orgId = uniqueOrg();
+      expect(await fixture.otherApp.setOperationalDay(orgId, shiftChange)).toEqual({
+        ok: false,
+        reason: 'forbidden',
+      });
+      expect(await fixture.operationalDay(orgId)).toBeNull();
+    });
+
+    it('answers forbidden, not invalid, to another App’s malformed day', async () => {
+      const day = { ...shiftChange, dayStart: '7am' };
+      expect(await fixture.otherApp.setOperationalDay(uniqueOrg(), day)).toEqual({
+        ok: false,
+        reason: 'forbidden',
+      });
+    });
+
+    it.each([
+      ['a dayStart that isn’t HH:MM', { ...shiftChange, dayStart: '7am' }],
+      ['a dayStart past 23:59', { ...shiftChange, dayStart: '24:00' }],
+      ['a time zone that isn’t one', { ...shiftChange, timeZone: 'Mars/Olympus' }],
+      ['no time zone', { dayStart: '07:00' }],
+      ['no day', null],
+    ])('answers invalid, and stores nothing, for %s', async (_, day) => {
+      const orgId = uniqueOrg();
+      const result = await fixture.notify.setOperationalDay(orgId, day as OperationalDay);
+      expect(result).toEqual({ ok: false, reason: 'invalid' });
+      expect(await fixture.operationalDay(orgId)).toBeNull();
+    });
+
+    it('answers invalid for an empty org id', async () => {
+      expect(await fixture.notify.setOperationalDay('', shiftChange)).toEqual({
+        ok: false,
+        reason: 'invalid',
+      });
+    });
+
     it('refuses a Category its Manifest doesn’t hold', async () => {
       const hash = await registeredHash(fixture);
       const request = { manifestHash: hash, ...staffInvitation, category: 'shift.reminder' };
@@ -261,6 +354,14 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
       });
     });
   });
+}
+
+/** A 07:00 shift change in Chicago. */
+const shiftChange: OperationalDay = { dayStart: '07:00', timeZone: 'America/Chicago' };
+
+/** An org id no earlier test has used, so a real store can be kept between tests. */
+function uniqueOrg(): string {
+  return `org_${crypto.randomUUID()}`;
 }
 
 /** Registers `staffManifest` for the fixture's App and answers its hash. */

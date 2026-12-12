@@ -5,6 +5,7 @@
  * notifications does; `preferencesContract` holds it to the real entrypoint.
  */
 
+import { isTime, isTimeZone } from './fields.js';
 import {
   type Category,
   type CategoryChoice,
@@ -298,20 +299,6 @@ function isDigestSchedule(value: unknown): boolean {
     (at.kind === 'time' && isTime(at.time)) ||
     (at.kind === 'rollover' && typeof at.orgId === 'string' && at.orgId !== '');
   return atOk && (via === 'email' || via === 'push');
-}
-
-function isTime(value: unknown): boolean {
-  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-}
-
-function isTimeZone(value: unknown): boolean {
-  if (typeof value !== 'string' || value === '') return false;
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function isChannel(value: unknown): value is Channel {
