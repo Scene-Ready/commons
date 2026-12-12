@@ -1,4 +1,7 @@
 {
+  "files": {
+    "includes": ["**", "!**/worker-configuration.d.ts"]
+  },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

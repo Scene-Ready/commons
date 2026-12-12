@@ -510,6 +510,12 @@ commons publishes two Biome configs, so every repo lints and formats the same wa
   - **Lints with** Biome's recommended rules, plus what `@eslint/js` and `typescript-eslint` `recommended` enforced that Biome doesn't recommend: `noConstantBinaryExpressions`, `noNamespace`, `noCommonJs`, `useAsConstAssertion`, and `noVar` and `useSpreadOverApply` in TypeScript, `noUndeclaredVariables` in JavaScript. It leaves off `noNonNullAssertion`: `typescript-eslint` has it only in `strict`, and tests lean on `!`. Biome's recommended set is otherwise a little stricter than ESLint's in places, such as `noGlobalIsNan`, `noCommaOperator` and `noAssignInExpressions` outside conditions; in commons those came to a handful of findings. `noCommonJs` also flags `module.exports` in a `.js` file, which an ESM package can't run anyway. And Biome's test rules (no `.only`, no exports from a test file), which Biome turns on by itself wherever vitest is a dependency, run at `error` rather than as warnings. `no-empty` has no counterpart: Biome's `noEmptyBlockStatements` also flags `() => {}`.
 - **`configs/react`**: React repos, in place of `base`, which it extends. It turns on the React domain (the hooks rules among it) and `useComponentExportOnlyModules`, react-refresh's `only-export-components` with constant exports allowed, as its `vite` preset had it.
 
+Neither config lints or formats `worker-configuration.d.ts`, the file `wrangler types` generates and Workers repos commit: base leaves it out of `files.includes`, since the next `wrangler types` run would rewrite it anyway. A repo's own `files.includes` adds to base's `["**", "!**/worker-configuration.d.ts"]`, so list only what the repo excludes. A leading `**` would bring the file back, and Biome's `noBiomeFirstException` fails it. A positive pattern such as `src/**` doesn't narrow the set either, so exclude what Biome should skip:
+
+```json
+{ "files": { "includes": ["!package-lock.json"] } }
+```
+
 Every rule either config turns on runs at `error`, so a finding fails `biome ci`, which is what CI runs. There are no warnings to ignore.
 
 Put repo-local rules in the repo's own `biome.json`; it applies after the shared config. A stricter rule, such as portal's `typescript-eslint` `strict`, goes under `linter.rules`; a boundary between parts of the code goes in an override:

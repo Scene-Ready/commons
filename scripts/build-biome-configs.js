@@ -73,6 +73,13 @@ const TEST_DOMAIN = 'test';
 // How many `biome explain` processes run at once.
 const EXPLAIN_CONCURRENCY = 16;
 
+// Files a tool generates and a repo commits, which Biome neither lints nor
+// formats: the next run rewrites them. The README says what this means for a
+// repo's own `files.includes` (commons#118).
+const GENERATED = [
+  '**/worker-configuration.d.ts', // `wrangler types`
+];
+
 // typescript-eslint turns these on for TypeScript files only.
 const TS_ONLY = ['suspicious/noVar', 'style/useSpreadOverApply'];
 
@@ -176,6 +183,7 @@ async function build() {
   const react = domainRules('react');
 
   const base = {
+    files: { includes: ['**', ...GENERATED.map((glob) => `!${glob}`)] },
     ...HOUSE_STYLE,
     linter: {
       enabled: true,

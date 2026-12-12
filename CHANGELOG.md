@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.40.0 — 2026-12-11
+
+- `configs/base`: Leaves `worker-configuration.d.ts`, the file `wrangler types` writes, unlinted and unformatted (commons#118): base's `files.includes` excludes it. A Workers repo's copy held about 190 findings, and formatting it was wrong anyway, as the next `wrangler types` rewrites it. **Breaking** for a repo that sets its own `files.includes`: that list now adds to base's `["**", "!**/worker-configuration.d.ts"]` instead of standing alone. A leading `**` fails `noBiomeFirstException`, so drop it and keep only the exclusions (`["!package-lock.json"]`). A positive pattern such as `src/**` no longer narrows what Biome checks, so exclude the rest instead.
+
 ## 0.39.0 — 2026-12-11
 
 - `notifications`: **Breaking** for code that implements `Notify` itself, such as a test double: `Notify` gains `setOperationalDay(orgId, { dayStart, timeZone })` (commons#115, notifications#59), so the Platform can tell notifications an org's Operational Day and a `rollover` Digest can go out at the shift change. It answers `{ ok: true }`, or `{ ok: false, reason: 'invalid' | 'forbidden' }`: `dayStart` is `HH:MM`, `timeZone` an IANA zone, and only the Platform (`props.app === 'platform'`, `OPERATIONAL_DAY_APP`) may call it. A later call replaces an earlier one, and the zone is stored under its canonical name. New client `setOperationalDay(binding, orgId, day)`, which makes no call for a malformed day, and `validateOperationalDay(orgId, day)`, which the client and notifications both run. An app that only types its binding changes nothing.
