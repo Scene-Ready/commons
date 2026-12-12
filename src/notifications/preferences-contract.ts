@@ -209,7 +209,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
           lastUsedAt: null,
         },
       ]);
-      expect(await prefs.listPushSubscriptions(`usr_${crypto.randomUUID()}`)).toEqual([]);
+      expect(await prefs.listPushSubscriptions(uniqueUser())).toEqual([]);
     });
 
     it('makes push reachable while the user has a Push subscription', async () => {
@@ -231,7 +231,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
     it('leaves another user’s Push subscription it is asked to remove', async () => {
       await fixture.registerPush(userId, pushSubscription(), 'Pixel 9');
       const [listed] = await prefs.listPushSubscriptions(userId);
-      const other = `usr_${crypto.randomUUID()}`;
+      const other = uniqueUser();
       expect(await prefs.removePushSubscription(other, listed!.id)).toEqual(OK);
       expect(await prefs.listPushSubscriptions(userId)).toHaveLength(1);
     });
@@ -251,6 +251,10 @@ const UNKNOWN: PreferencesResult = { ok: false, reason: 'unknown_category' };
 
 /** An ISO 8601 instant with an offset, such as `2026-12-12T17:30:00.000Z`. */
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+function uniqueUser(): string {
+  return `usr_${crypto.randomUUID()}`;
+}
 
 /** A browser's `PushSubscription.toJSON()`, at an endpoint no earlier test has used. */
 function pushSubscription(): PushSubscriptionJson {

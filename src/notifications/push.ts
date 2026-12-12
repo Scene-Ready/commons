@@ -68,23 +68,27 @@ export function validateRegisterPush(
   device: unknown,
 ): RegisterPushValidation {
   const issues = userIssues(userId);
-  const sub = isObject(subscription) ? subscription : {};
-  if (!isObject(subscription)) issues.push('subscription must be an object');
-  else issues.push(...endpointIssues(sub.endpoint));
-
-  const keys = isObject(sub.keys) ? sub.keys : {};
-  if (isObject(subscription) && !isObject(sub.keys)) {
+  if (!isObject(subscription)) {
+    issues.push('subscription must be an object');
+    if (!isValidDevice(device)) issues.push(DEVICE_ISSUE);
+    return { ok: false, reason: 'invalid', issues };
+  }
+  const { endpoint, keys, expirationTime } = subscription;
+  issues.push(...endpointIssues(endpoint));
+  let p256dh: unknown;
+  let auth: unknown;
+  if (!isObject(keys)) {
     issues.push('subscription.keys must be { p256dh, auth }');
-  } else if (isObject(subscription)) {
-    const p256dh = decodeBase64Url(keys.p256dh);
-    if (p256dh?.length !== 65 || p256dh[0] !== 0x04) {
+  } else {
+    ({ p256dh, auth } = keys);
+    const point = decodeBase64Url(p256dh);
+    if (point?.length !== P256_POINT_BYTES || point[0] !== UNCOMPRESSED) {
       issues.push('subscription.keys.p256dh must be an uncompressed P-256 public key, base64url');
     }
-    if (decodeBase64Url(keys.auth)?.length !== 16) {
-      issues.push('subscription.keys.auth must be 16 bytes, base64url');
+    if (decodeBase64Url(auth)?.length !== AUTH_SECRET_BYTES) {
+      issues.push(`subscription.keys.auth must be ${AUTH_SECRET_BYTES} bytes, base64url`);
     }
   }
-  const { expirationTime } = sub;
   if (
     expirationTime !== undefined &&
     expirationTime !== null &&
@@ -92,22 +96,19 @@ export function validateRegisterPush(
   ) {
     issues.push('subscription.expirationTime must be a number or null');
   }
-
-  if (!isNonEmptyString(device) || device.length > PUSH_DEVICE_MAX || !isOneLine(device)) {
-    issues.push(`device must be one line of 1 to ${PUSH_DEVICE_MAX} characters`);
-  }
+  if (!isValidDevice(device)) issues.push(DEVICE_ISSUE);
   if (issues.length > 0) return { ok: false, reason: 'invalid', issues };
 
   const valid: PushSubscriptionJson = {
-    endpoint: sub.endpoint as string,
-    keys: { p256dh: keys.p256dh as string, auth: keys.auth as string },
+    endpoint: endpoint as string,
+    keys: { p256dh: p256dh as string, auth: auth as string },
   };
   if (expirationTime !== undefined) valid.expirationTime = expirationTime as number | null;
   return { ok: true, subscription: valid, device: device as string };
 }
 
 /** Checks an unregistration before it is sent, as `validateRegisterPush` does a registration. */
-export function validateUnregisterPush(userId: unknown, endpoint: unknown): { ok: true } | Invalid {
+export function validateUnregisterPush(userId: unknown, endpoint: unknown): UnregisterPushResult {
   const issues = [...userIssues(userId), ...endpointIssues(endpoint)];
   return issues.length > 0 ? { ok: false, reason: 'invalid', issues } : { ok: true };
 }
@@ -137,6 +138,16 @@ export async function unregisterPush(
   const checked = validateUnregisterPush(userId, endpoint);
   if (!checked.ok) return checked;
   return binding.unregisterPush(userId, endpoint);
+}
+
+/** An uncompressed P-256 point: `0x04`, then 32 bytes each of x and y. */
+const P256_POINT_BYTES = 65;
+const UNCOMPRESSED = 0x04;
+const AUTH_SECRET_BYTES = 16;
+const DEVICE_ISSUE = `device must be one line of 1 to ${PUSH_DEVICE_MAX} characters`;
+
+function isValidDevice(device: unknown): device is string {
+  return isNonEmptyString(device) && device.length <= PUSH_DEVICE_MAX && isOneLine(device);
 }
 
 function userIssues(userId: unknown): string[] {

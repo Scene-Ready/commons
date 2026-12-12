@@ -43,8 +43,6 @@ export { createFakePreferences, type FakePreferences } from './preferences-fake.
 export interface FakeNotifyOptions {
   /** The App on the binding, its `props.app`: `register` refuses a Manifest that names another. */
   app: string;
-  /** The VAPID public key `pushPublicKey` answers. Defaults to a fixed, valid P-256 key. */
-  pushPublicKey?: string;
 }
 
 /** One Push subscription the fake stores, keyed by its endpoint. */
@@ -105,7 +103,6 @@ interface FakeStore {
   notifications: NotifyInput[];
   operationalDays: Map<string, OperationalDay>;
   pushByEndpoint: Map<string, FakePushSubscription>;
-  pushPublicKey: string;
 }
 
 /** A fresh fake per test. */
@@ -119,7 +116,6 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       notifications: [],
       operationalDays: new Map(),
       pushByEndpoint: new Map(),
-      pushPublicKey: options.pushPublicKey ?? FAKE_VAPID_PUBLIC_KEY,
     },
     options.app,
   );
@@ -198,7 +194,7 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       return { ok: true, hash, active: [...active], retired: [] };
     },
     async pushPublicKey() {
-      return store.pushPublicKey;
+      return FAKE_VAPID_PUBLIC_KEY;
     },
     async registerPush(userId, subscription, device): Promise<RegisterPushResult> {
       const checked = validateRegisterPush(userId, subscription, device);
@@ -483,6 +479,21 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
         ok: false,
         reason: 'invalid',
         issues: [expect.any(String), expect.any(String)],
+      });
+      expect(await fixture.pushSubscriptions(userId)).toEqual([]);
+    });
+
+    it.each([
+      ['a p256dh that isn’t a P-256 public key', { p256dh: 'BPi7c8rSxYXSNDn0' }],
+      ['an auth secret that isn’t 16 bytes', { auth: 'XH2hl18Ys2whmkFG' }],
+    ])('refuses a Push subscription with %s, and stores nothing', async (_, change) => {
+      const userId = uniqueUser();
+      const valid = pushSubscription();
+      const sub = { ...valid, keys: { ...valid.keys, ...change } };
+      expect(await fixture.notify.registerPush(userId, sub, 'Pixel 9')).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
       });
       expect(await fixture.pushSubscriptions(userId)).toEqual([]);
     });
