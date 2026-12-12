@@ -168,6 +168,36 @@ It answers `{ ok: true }`, or `{ ok: false, reason }` with no `issues`:
 
 A later call for the same org replaces the earlier one, and each call is idempotent. `validateOperationalDay(orgId, day)` runs in the client before the call, which makes no call for a malformed day, and in the Worker on receipt; it returns the day with only these fields, and the zone under its canonical name (`america/chicago` is stored as `America/Chicago`). A thrown RPC error is rethrown.
 
+## Push subscriptions
+
+A Push subscription is a Contact point (notifications' ADR 0003): one device's Web Push subscription, made by one App's service worker, stored in notifications. Apps register them over `NOTIFY`; auth lists and removes them over `Preferences` (below). The research behind it is notifications' `docs/research/web-push.md`.
+
+### The VAPID key
+
+`NOTIFY.pushPublicKey()` answers notifications' VAPID public key: an uncompressed P-256 key (65 bytes), base64url. One key serves every App. The page passes it as `applicationServerKey` to `pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })`; Apps never hard-code it, since a rotation means every device subscribes again.
+
+### Register and unregister
+
+```ts
+await registerPush(env.NOTIFY, userId, subscription.toJSON(), 'iPhone · Safari');
+await unregisterPush(env.NOTIFY, userId, endpoint);
+```
+
+| Field            | Rule                                                                               |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `userId`         | auth user id. Non-empty.                                                           |
+| `endpoint`       | An `https:` URL. A capability URL: never shown, never logged in full.              |
+| `keys.p256dh`    | The device's uncompressed P-256 public key, 65 bytes, unpadded base64url.          |
+| `keys.auth`      | The 16-byte auth secret, unpadded base64url.                                       |
+| `expirationTime` | Optional. Milliseconds since the epoch, or `null`.                                 |
+| `device`         | The label settings show, such as `iPhone · Safari`. One line, 1 to 100 characters. |
+
+- `registerPush` answers `{ ok: true, id }`. It is idempotent on `endpoint`: a later call replaces the user, the App (`props.app`), the keys and the label, and answers the same id. Apps call it on every launch, since iOS never fires `pushsubscriptionchange`. An endpoint registered by another user moves to the one who registered it last, as when a shared station tablet changes hands.
+- `unregisterPush` answers `{ ok: true }`. It removes the subscription at `endpoint` only if it is `userId`'s and the calling App's; any other endpoint, an unknown one included, changes nothing.
+- Either answers `{ ok: false, reason: 'invalid', issues }` for a field that breaks a rule above. `validateRegisterPush(userId, subscription, device)` and `validateUnregisterPush(userId, endpoint)` run in the client, which makes no call for an invalid one, and in the Worker on receipt; the returned `subscription` holds only these fields. A thrown RPC error is rethrown.
+
+notifications deletes a subscription when the push service answers that it is gone (404 or 410).
+
 ## Preferences
 
 A user's Preferences live in the notifications Worker; auth's settings screen reads and writes them through a separate `Preferences` entrypoint (notifications#18, its ADR 0003). The types are `Preferences` and its result types in `@scene-ready/commons/notifications`.
@@ -211,7 +241,7 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `digest`: the Manifest's `digest` rule, `never`, `allowed` or `default`. The screen offers "Immediately" or "In my Digest" unless it is `never`.
   - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
 - `mutes`: `{ apps, orgs }`.
-- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; SMS and push only with a Contact point stored in notifications.
+- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; push while the user has a Push subscription; SMS only with a phone number stored in notifications.
 
 auth turns App and org ids into names itself. `DeliveryMode` is `immediate`, `digest` or `off`.
 
@@ -234,5 +264,11 @@ Every write answers `{ ok: true }`, `{ ok: false, reason: 'invalid', issues }` o
 - Channels outside `allowed`, `off` on a `locked` Category, and `digest` on a Category with `digest: 'never'`, are `invalid`;
 - muting an App needs a registered App (unmuting never does);
 - org ids are trusted from auth.
+
+### Push subscriptions
+
+`listPushSubscriptions(userId)` returns the user's devices, from every App, for the settings screen: `{ id, app, device, createdAt, lastUsedAt }`. `createdAt` and `lastUsedAt` are ISO 8601; `lastUsedAt` is when a push to it last succeeded, `null` until one has. It never returns the endpoint or keys.
+
+`removePushSubscription(userId, id)` removes one. It answers `{ ok: true }`, and is idempotent: an id that isn't the user's, or no longer exists, changes nothing. An empty id is `{ ok: false, reason: 'invalid', issues }`.
 
 Preferences are never rewritten when a Manifest changes. Rows already stored are clamped when Policy reads them.

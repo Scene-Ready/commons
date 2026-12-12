@@ -8,8 +8,8 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/events`                | The event envelope, `validateEvent`, `validateDraft`, `isTypePattern`, `newEventId`, `cursorAt`, `TEST_ORG_ID`, the Hub's interface (`EventsHub`), signed delivery (`verifyDelivery`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Workers, Node     |
 | `@scene-ready/commons/outbox`                | The publisher's transactional outbox on D1: `outboxStatements`, `sendPending`, `sweepOutbox`, `resendRejected`, `listRejected`, `listStuck`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Workers           |
 | `@scene-ready/commons/qr`                    | Branded QR codes as data or a standalone SVG string (`brandedQrSvg`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | anywhere          |
-| `@scene-ready/commons/notifications`         | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`; `notify()` under the user's Preferences, by the Categories in the App's Manifest (`defineNotifications`, `notify`, `register`, `validateManifest`, `validateNotifyInput`, `manifestHash`); `setOperationalDay()`, for the Platform to tell notifications an org's Operational Day (`OperationalDay`, `validateOperationalDay`); the types of the `Preferences` entrypoint auth's settings screen calls (`Preferences`, `Settings`). Standard: [`docs/contracts/notifications.md`](docs/contracts/notifications.md) | anywhere          |
-| `@scene-ready/commons/notifications/testing` | For tests only: `createFakeNotify`, a fake `NOTIFY` binding that validates as notifications does, records the emails and Notifications it accepted, and answers `suppressed` or `send_failed` for addresses you choose, and keeps the last Operational Day set for each org; `notifyContract`, the `Notify` contract as a Vitest suite that notifications runs against its real entrypoint. `createFakePreferences` and `preferencesContract`, the same for the `Preferences` entrypoint auth's settings screens call. Needs `vitest`                                                                                                                  | anywhere          |
+| `@scene-ready/commons/notifications`         | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`; `notify()` under the user's Preferences, by the Categories in the App's Manifest (`defineNotifications`, `notify`, `register`, `validateManifest`, `validateNotifyInput`, `manifestHash`); `setOperationalDay()`, for the Platform to tell notifications an org's Operational Day (`OperationalDay`, `validateOperationalDay`); Push subscriptions, a device's Web Push subscription (`pushPublicKey` on the binding, `registerPush`, `unregisterPush`, `validateRegisterPush`); the types of the `Preferences` entrypoint auth's settings screen calls (`Preferences`, `Settings`, `PushSubscriptionListing`). Standard: [`docs/contracts/notifications.md`](docs/contracts/notifications.md) | anywhere          |
+| `@scene-ready/commons/notifications/testing` | For tests only: `createFakeNotify`, a fake `NOTIFY` binding that validates as notifications does, records the emails and Notifications it accepted, and answers `suppressed` or `send_failed` for addresses you choose, keeps the last Operational Day set for each org and a Push subscription per endpoint, and binds a second App to the same store with `as(app)`; `notifyContract`, the `Notify` contract as a Vitest suite that notifications runs against its real entrypoint. `createFakePreferences` and `preferencesContract`, the same for the `Preferences` entrypoint auth's settings screens call. Needs `vitest`                                                                                                                  | anywhere          |
 | `@scene-ready/commons/qr/react`              | `<QrCode>` for React apps                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | browser, SSR      |
 | `@scene-ready/commons/oidc`                  | The client apps use with auth: `createOidcClient` for sign-in (`startSignIn`, `finishSignIn`), `refresh`, `isExpiring`, `userInfo`, `setActiveOrganization`, sign-out (`endSessionUrl`, `revoke`), `verifyAccessToken` for the app's API, `clientCredentialsToken` for app-to-app calls (with `audience`, a JWT for another app's API; without, the opaque token auth's own app-to-app routes take); re-exports `oidc/claims` and `oidc/follow`. Server-side only: it holds the client secret                                                                                                                                                          | Workers, Node     |
 | `@scene-ready/commons/oidc/claims`           | The claims auth issues, typed (`Identity`, `Organization`, `Entitlements`, `TokenSet`), `parseIdentity` for an ID token payload or userinfo, including the analytics consent level, and `parseConsentLevel` to read back a level the app stored                                                                                                                                                                                                                                                                                                                                                                                                        | anywhere          |
@@ -282,6 +282,18 @@ if (!sent.ok && sent.reason === 'unavailable') retryLater();
 
 `notify()` validates the input first and makes no call when it is `invalid`. It registers the Manifest the first time notifications asks for it, so you don't need to; call `register(env.NOTIFY, notifications)` only when your Categories must show in settings before your first Notification. Every refusal reason, and what it means, is in [`docs/contracts/notifications.md`](docs/contracts/notifications.md).
 
+For push, your page subscribes with notifications' VAPID key and sends the subscription to your Worker, which registers it on every launch (iOS never fires `pushsubscriptionchange`):
+
+```ts
+import { registerPush } from '@scene-ready/commons/notifications';
+
+const applicationServerKey = await env.NOTIFY.pushPublicKey(); // hand it to the page
+// The page: (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })).toJSON()
+const registered = await registerPush(env.NOTIFY, userId, subscriptionJson, 'iPhone · Safari');
+```
+
+`registerPush` checks the subscription first and makes no call when it is `invalid`. `unregisterPush(env.NOTIFY, userId, endpoint)` removes the device when the user turns push off in your App.
+
 ### Geocode
 
 Geocoding goes through geo's `Geo` entrypoint, which holds the Geocodio key. Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
@@ -393,7 +405,7 @@ await issueStaffInvitation({ env: { ...env, NOTIFY: notify } }, 'sam@example.tes
 expect(notify.emails).toEqual([expect.objectContaining({ to: 'sam@example.test' })]);
 ```
 
-`suppress(address)` makes `sendEmail` to it answer `suppressed`, and `failSendsTo(address)` makes it answer `send_failed`. `notify()` works through the fake too: it registers your Manifest and records each Notification in `notifications`. The fake has no Preferences or Policy, so a valid Notification is always sent; test a refusal such as `muted` with a stub that answers it.
+`suppress(address)` makes `sendEmail` to it answer `suppressed`, and `failSendsTo(address)` makes it answer `send_failed`. `pushSubscriptions` holds every Push subscription registered, with its user, App and device. `notify()` works through the fake too: it registers your Manifest and records each Notification in `notifications`. The fake has no Preferences or Policy, so a valid Notification is always sent; test a refusal such as `muted` with a stub that answers it.
 
 notifications runs `notifyContract` against its real entrypoint, and commons runs it against the fake, so the fake answers as notifications does. An app with its own `Notify` double runs it too:
 
@@ -406,6 +418,9 @@ notifyContract('my Notify double', async () => ({
   deliverable: 'reyes@example.com',
   suppressed: 'bounced@example.com', // lower case
   failing: 'refused@example.com',
+  otherApp: myDoubleAs('quarters'), // the same store, another App
+  operationalDay: async (orgId) => myStore.operationalDay(orgId),
+  pushSubscriptions: async (userId) => myStore.pushSubscriptions(userId), // { id, app, endpoint, device }[]
 }));
 ```
 
@@ -423,9 +438,9 @@ expect(
 ).toBe('off');
 ```
 
-Email is the only Channel it reaches anyone on. A later Manifest for the same App retires the Categories it drops, and keeps the choices stored for them. `down()` makes every call reject, as when notifications can't be reached.
+It reaches everyone by email, and by push those you give a Push subscription with `addPushSubscription({ userId, app, device })`, which answers its id; never by SMS. A later Manifest for the same App retires the Categories it drops, and keeps the choices stored for them. `down()` makes every call reject, as when notifications can't be reached.
 
-notifications runs `preferencesContract` against its real entrypoint, and commons runs it against the fake. `setup` returns the `Preferences`, a `register` that makes a Manifest's Categories active, and the App the suite registers for:
+notifications runs `preferencesContract` against its real entrypoint, and commons runs it against the fake. `setup` returns the `Preferences`, a `register` that makes a Manifest's Categories active, the App the suite registers for, and a `registerPush` that stores a Push subscription for that App:
 
 ```ts
 import { preferencesContract } from '@scene-ready/commons/notifications/testing';
@@ -434,6 +449,8 @@ preferencesContract('my Preferences double', async () => ({
   preferences: myDouble, // as auth binds it
   register: async (manifest) => myRegistry.register(manifest),
   app: 'platform',
+  registerPush: async (userId, subscription, device) =>
+    myStore.registerPush('platform', userId, subscription, device),
 }));
 ```
 

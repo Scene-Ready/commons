@@ -10,6 +10,7 @@
 import { type Fields, isNonEmptyString, isObject, isOneLine, isParagraphs } from './fields.js';
 import type { NotifyRpc } from './notify.js';
 import type { OperationalDayRpc } from './operational-day.js';
+import type { PushRpc } from './push.js';
 
 /** A link button: `url` must be http or https. */
 export interface EmailLink {
@@ -55,10 +56,11 @@ export type SendResult =
 
 /**
  * The notifications Worker as an App sees it over its `NOTIFY` service binding.
- * Call `notify`, `register` and `setOperationalDay` through this module's
- * functions of the same names.
+ * Call `notify`, `register`, `setOperationalDay`, `registerPush` and
+ * `unregisterPush` through this module's functions of the same names, and
+ * `pushPublicKey` on the binding.
  */
-export interface Notify extends NotifyRpc, OperationalDayRpc {
+export interface Notify extends NotifyRpc, OperationalDayRpc, PushRpc {
   /** Transactional email: verification, reset, invitations. No Preference stops it; Suppression does. */
   sendEmail(input: EmailInput): Promise<SendResult>;
 }
@@ -194,3 +196,4 @@ export function validateEmailInput(input: unknown): EmailValidation {
 export * from './notify.js';
 export * from './operational-day.js';
 export * from './preferences.js';
+export * from './push.js';

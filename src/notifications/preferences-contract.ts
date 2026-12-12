@@ -12,6 +12,7 @@ import type {
   Manifest,
   Preferences,
   PreferencesResult,
+  PushSubscriptionJson,
   Settings,
 } from './index.js';
 
@@ -23,12 +24,14 @@ export interface PreferencesFixture {
   register(manifest: Manifest): Promise<void>;
   /** The App whose Manifest the suite registers. */
   app: string;
+  /** Stores a Push subscription for `userId` and `app`, as `NOTIFY.registerPush` does. */
+  registerPush(userId: string, subscription: PushSubscriptionJson, device: string): Promise<void>;
 }
 
 /**
  * Registers a `describe` block that checks every `Preferences` method against
  * the fixture `setup` returns: a new user's settings, Category overrides,
- * Mutes, Requirements, defaults, and the `invalid` and `unknown_category`
+ * Mutes, Requirements, defaults, Push subscriptions, and the `invalid` and `unknown_category`
  * answers. `setup` runs before each test; the suite needs no fresh store: it
  * uses new user and org ids in every test, and reads only its own App.
  */
@@ -116,7 +119,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
     });
 
     it.each([
-      ['a Channel the Category doesn’t allow', 'reminder', { channels: ['push'] }],
+      ['a Channel the Category doesn’t allow', 'page', { channels: ['sms'] }],
       ['off on a Category users may not turn off', 'page', { deliveryMode: 'off' }],
       ['digest on a Category that is never digested', 'page', { deliveryMode: 'digest' }],
       ['a Delivery mode that isn’t one', 'reminder', { deliveryMode: 'later' }],
@@ -194,16 +197,78 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       expect(await prefs.setRequirement('usr_admin', org, reminder, false)).toEqual(OK);
       expect((await categories([org])).get(reminder)?.requiredBy).toEqual([]);
     });
+    it('lists a user’s Push subscriptions without their endpoints or keys', async () => {
+      expect(await prefs.listPushSubscriptions(userId)).toEqual([]);
+      await fixture.registerPush(userId, pushSubscription(), 'iPhone · Safari');
+      expect(await prefs.listPushSubscriptions(userId)).toEqual([
+        {
+          id: expect.any(String),
+          app: fixture.app,
+          device: 'iPhone · Safari',
+          createdAt: expect.stringMatching(ISO_INSTANT),
+          lastUsedAt: null,
+        },
+      ]);
+      expect(await prefs.listPushSubscriptions(`usr_${crypto.randomUUID()}`)).toEqual([]);
+    });
+
+    it('makes push reachable while the user has a Push subscription', async () => {
+      await fixture.registerPush(userId, pushSubscription(), 'Pixel 9');
+      expect((await prefs.getSettings(userId, [])).reachable).toEqual(['email', 'push']);
+      expect((await categories()).get(reminder)?.channels).toEqual(['email', 'push']);
+      expect((await categories()).get(page)?.channels).toEqual(['email']);
+    });
+
+    it('removes a Push subscription, and takes the same removal twice', async () => {
+      await fixture.registerPush(userId, pushSubscription(), 'Pixel 9');
+      const [listed] = await prefs.listPushSubscriptions(userId);
+      expect(await prefs.removePushSubscription(userId, listed!.id)).toEqual(OK);
+      expect(await prefs.listPushSubscriptions(userId)).toEqual([]);
+      expect((await prefs.getSettings(userId, [])).reachable).toEqual(['email']);
+      expect(await prefs.removePushSubscription(userId, listed!.id)).toEqual(OK);
+    });
+
+    it('leaves another user’s Push subscription it is asked to remove', async () => {
+      await fixture.registerPush(userId, pushSubscription(), 'Pixel 9');
+      const [listed] = await prefs.listPushSubscriptions(userId);
+      const other = `usr_${crypto.randomUUID()}`;
+      expect(await prefs.removePushSubscription(other, listed!.id)).toEqual(OK);
+      expect(await prefs.listPushSubscriptions(userId)).toHaveLength(1);
+    });
+
+    it('answers invalid to a removal without an id', async () => {
+      expect(await prefs.removePushSubscription(userId, '')).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
+      });
+    });
   });
 }
 
 const OK: PreferencesResult = { ok: true };
 const UNKNOWN: PreferencesResult = { ok: false, reason: 'unknown_category' };
 
+/** An ISO 8601 instant with an offset, such as `2026-12-12T17:30:00.000Z`. */
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** A browser's `PushSubscription.toJSON()`, at an endpoint no earlier test has used. */
+function pushSubscription(): PushSubscriptionJson {
+  return {
+    endpoint: `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`,
+    expirationTime: null,
+    keys: {
+      p256dh:
+        'BPi7c8rSxYXSNDn0dIH-as6ep9iCBMVPuM-OvEWG9t-TBFa2EZbfoJ5nCGvlvgU7WFWTMpPE3IJbtJ-nR-qQYyI',
+      auth: 'XH2hl18Ys2whmkFGQqQNAA',
+    },
+  };
+}
+
 const shiftReminder: Category = {
   label: 'Shift reminders',
   description: 'Before each shift you’re on',
-  allowed: ['email', 'sms'],
+  allowed: ['email', 'push', 'sms'],
   default: ['email'],
   userCanDisable: true,
   urgency: 'normal',

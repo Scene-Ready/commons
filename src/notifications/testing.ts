@@ -24,12 +24,17 @@ import {
   OPERATIONAL_DAY_APP,
   type OperationalDay,
   type OperationalDayResult,
+  type PushSubscriptionJson,
+  type RegisterPushResult,
   type RegisterResult,
   type SendResult,
+  type UnregisterPushResult,
   validateEmailInput,
   validateManifest,
   validateNotifyInput,
   validateOperationalDay,
+  validateRegisterPush,
+  validateUnregisterPush,
 } from './index.js';
 
 export { type PreferencesFixture, preferencesContract } from './preferences-contract.js';
@@ -38,6 +43,19 @@ export { createFakePreferences, type FakePreferences } from './preferences-fake.
 export interface FakeNotifyOptions {
   /** The App on the binding, its `props.app`: `register` refuses a Manifest that names another. */
   app: string;
+  /** The VAPID public key `pushPublicKey` answers. Defaults to a fixed, valid P-256 key. */
+  pushPublicKey?: string;
+}
+
+/** One Push subscription the fake stores, keyed by its endpoint. */
+export interface FakePushSubscription {
+  id: string;
+  userId: string;
+  /** The App that registered it, from the binding. */
+  app: string;
+  /** As `validateRegisterPush` returns it. */
+  subscription: PushSubscriptionJson;
+  device: string;
 }
 
 /**
@@ -48,9 +66,11 @@ export interface FakeNotifyOptions {
  * `manifest_required` for a hash it doesn't know and `invalid` for one whose
  * Manifest `register` refused. `setOperationalDay` answers `forbidden` unless
  * the fake's App is `platform`, checks the day with `validateOperationalDay`,
- * and keeps the last one per org. It models no Preferences,
- * Directory or Policy: a valid Notification under a registered Manifest is
- * always `{ ok: true, id }`, and no Category ever retires.
+ * and keeps the last one per org. `registerPush` checks with
+ * `validateRegisterPush` and keeps one Push subscription per endpoint;
+ * `unregisterPush` removes only the user's own, from the same App. It models no
+ * Preferences, Directory or Policy: a valid Notification under a registered
+ * Manifest is always `{ ok: true, id }`, and no Category ever retires.
  */
 export interface FakeNotify extends Notify {
   /** Each email sent, in order, with only the fields the contract defines; none it refused. */
@@ -59,29 +79,63 @@ export interface FakeNotify extends Notify {
   readonly notifications: readonly NotifyInput[];
   /** Each Manifest registered, once each, in the order first registered. */
   readonly manifests: readonly Manifest[];
+  /** Every Push subscription stored, from every App, in the order first registered. */
+  readonly pushSubscriptions: readonly FakePushSubscription[];
   /** The Operational Day last set for an org, or `null` for none. */
   operationalDay(orgId: string): OperationalDay | null;
   /** Puts an address on the Suppression list: `sendEmail` to it, in any case, answers `suppressed`. */
   suppress(address: string): this;
   /** Makes the email provider refuse sends to an address, in any case: `sendEmail` answers `send_failed`. */
   failSendsTo(address: string): this;
+  /** The same fake, every store shared, bound as another App, as a second App's `NOTIFY` is. */
+  as(app: string): FakeNotify;
+}
+
+/** A P-256 public key, uncompressed and base64url, standing in for notifications' VAPID key. */
+const FAKE_VAPID_PUBLIC_KEY =
+  'BF4dXWIwZwGNO38MYzrmzJcUXpHPMjqdngxu3mG1RZFzD9c-x4xZzf3sbI7ZOEVWmv-Ox8Wr9akpipPqKvWzO-w';
+
+/** What every App's view of one fake shares, as one notifications Worker does. */
+interface FakeStore {
+  /** Each Manifest registered, by the hash the client sends: a refused one with its issues, as notifications keeps it. */
+  byHash: Map<string, Manifest | { issues: string[] }>;
+  suppressed: Set<string>;
+  failing: Set<string>;
+  emails: EmailInput[];
+  notifications: NotifyInput[];
+  operationalDays: Map<string, OperationalDay>;
+  pushByEndpoint: Map<string, FakePushSubscription>;
+  pushPublicKey: string;
 }
 
 /** A fresh fake per test. */
 export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
-  const { app } = options;
-  /** Each Manifest registered, by the hash the client sends: a refused one with its issues, as notifications keeps it. */
-  const byHash = new Map<string, Manifest | { issues: string[] }>();
-  const suppressed = new Set<string>();
-  const failing = new Set<string>();
-  const emails: EmailInput[] = [];
-  const notifications: NotifyInput[] = [];
-  const operationalDays = new Map<string, OperationalDay>();
+  return bindFake(
+    {
+      byHash: new Map(),
+      suppressed: new Set(),
+      failing: new Set(),
+      emails: [],
+      notifications: [],
+      operationalDays: new Map(),
+      pushByEndpoint: new Map(),
+      pushPublicKey: options.pushPublicKey ?? FAKE_VAPID_PUBLIC_KEY,
+    },
+    options.app,
+  );
+}
+
+function bindFake(store: FakeStore, app: string): FakeNotify {
+  const { byHash, suppressed, failing, emails, notifications, operationalDays, pushByEndpoint } =
+    store;
   const fake: FakeNotify = {
     emails,
     notifications,
     get manifests() {
       return [...byHash.values()].filter((m): m is Manifest => !('issues' in m));
+    },
+    get pushSubscriptions() {
+      return [...pushByEndpoint.values()].map((s) => structuredClone(s));
     },
     operationalDay(orgId) {
       const day = operationalDays.get(orgId);
@@ -94,6 +148,9 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
     failSendsTo(address) {
       failing.add(address.toLowerCase());
       return this;
+    },
+    as(other) {
+      return bindFake(store, other);
     },
     async sendEmail(input): Promise<SendResult> {
       const checked = validateEmailInput(input);
@@ -140,6 +197,30 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       );
       return { ok: true, hash, active: [...active], retired: [] };
     },
+    async pushPublicKey() {
+      return store.pushPublicKey;
+    },
+    async registerPush(userId, subscription, device): Promise<RegisterPushResult> {
+      const checked = validateRegisterPush(userId, subscription, device);
+      if (!checked.ok) return checked;
+      const { endpoint } = checked.subscription;
+      const id = pushByEndpoint.get(endpoint)?.id ?? `psh_${crypto.randomUUID()}`;
+      pushByEndpoint.set(endpoint, {
+        id,
+        userId,
+        app,
+        subscription: checked.subscription,
+        device: checked.device,
+      });
+      return { ok: true, id };
+    },
+    async unregisterPush(userId, endpoint): Promise<UnregisterPushResult> {
+      const checked = validateUnregisterPush(userId, endpoint);
+      if (!checked.ok) return checked;
+      const found = pushByEndpoint.get(endpoint);
+      if (found?.userId === userId && found.app === app) pushByEndpoint.delete(endpoint);
+      return { ok: true };
+    },
   };
   return fake;
 }
@@ -155,10 +236,23 @@ export interface NotifyFixture {
   suppressed: string;
   /** An address the email provider refuses. */
   failing: string;
-  /** The same Notify bound as an App other than `platform`, which may not set an Operational Day. */
+  /**
+   * The same Notify, on the same store, bound as an App other than `platform`,
+   * which may not set an Operational Day or remove `app`'s Push subscriptions.
+   */
   otherApp: Notify;
   /** The Operational Day stored for an org, as the Worker keeps it, or `null` for none. */
   operationalDay(orgId: string): Promise<OperationalDay | null>;
+  /** A user's Push subscriptions as the Worker stores them, from every App, in any order. */
+  pushSubscriptions(userId: string): Promise<StoredPushSubscription[]>;
+}
+
+/** One Push subscription as a `NotifyFixture` reads it back. */
+export interface StoredPushSubscription {
+  id: string;
+  app: string;
+  endpoint: string;
+  device: string;
 }
 
 /**
@@ -345,6 +439,80 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
       });
     });
 
+    it('answers its VAPID public key: an uncompressed P-256 key, base64url', async () => {
+      const key = await fixture.notify.pushPublicKey();
+      expect(key).toMatch(/^[A-Za-z0-9_-]{87}$/);
+      expect(atob(key.replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0)).toBe(4);
+    });
+
+    it('stores a Push subscription for the user and the calling App, and answers its id', async () => {
+      const userId = uniqueUser();
+      const sub = pushSubscription();
+      const result = await fixture.notify.registerPush(userId, sub, 'iPhone · Safari');
+      expect(result).toEqual({ ok: true, id: expect.any(String) });
+      expect(await fixture.pushSubscriptions(userId)).toEqual([
+        { id: idOf(result), app: fixture.app, endpoint: sub.endpoint, device: 'iPhone · Safari' },
+      ]);
+    });
+
+    it('keeps one Push subscription per endpoint, replacing its label, under the same id', async () => {
+      const userId = uniqueUser();
+      const sub = pushSubscription();
+      const first = await fixture.notify.registerPush(userId, sub, 'iPhone');
+      const again = await fixture.notify.registerPush(userId, sub, 'iPhone · Safari');
+      expect(idOf(again)).toBe(idOf(first));
+      expect(await fixture.pushSubscriptions(userId)).toEqual([
+        expect.objectContaining({ id: idOf(first), device: 'iPhone · Safari' }),
+      ]);
+    });
+
+    it('moves an endpoint to the user who registered it last', async () => {
+      const [before, after] = [uniqueUser(), uniqueUser()];
+      const sub = pushSubscription();
+      await fixture.notify.registerPush(before, sub, 'Station 1 tablet');
+      await fixture.notify.registerPush(after, sub, 'Station 1 tablet');
+      expect(await fixture.pushSubscriptions(before)).toEqual([]);
+      expect(await fixture.pushSubscriptions(after)).toHaveLength(1);
+    });
+
+    it('refuses a Push subscription that breaks the rules, naming every issue, and stores nothing', async () => {
+      const userId = uniqueUser();
+      const sub = { ...pushSubscription(), endpoint: 'http://push.test/a' };
+      const result = await fixture.notify.registerPush(userId, sub, '');
+      expect(result).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String), expect.any(String)],
+      });
+      expect(await fixture.pushSubscriptions(userId)).toEqual([]);
+    });
+
+    it('removes a Push subscription, and takes the same removal twice', async () => {
+      const userId = uniqueUser();
+      const sub = pushSubscription();
+      await fixture.notify.registerPush(userId, sub, 'Pixel 9');
+      expect(await fixture.notify.unregisterPush(userId, sub.endpoint)).toEqual({ ok: true });
+      expect(await fixture.pushSubscriptions(userId)).toEqual([]);
+      expect(await fixture.notify.unregisterPush(userId, sub.endpoint)).toEqual({ ok: true });
+    });
+
+    it('leaves a Push subscription another user or another App asks to remove', async () => {
+      const userId = uniqueUser();
+      const sub = pushSubscription();
+      await fixture.notify.registerPush(userId, sub, 'Pixel 9');
+      expect(await fixture.notify.unregisterPush(uniqueUser(), sub.endpoint)).toEqual({ ok: true });
+      expect(await fixture.otherApp.unregisterPush(userId, sub.endpoint)).toEqual({ ok: true });
+      expect(await fixture.pushSubscriptions(userId)).toHaveLength(1);
+    });
+
+    it('answers invalid to a removal whose endpoint isn’t https', async () => {
+      expect(await fixture.notify.unregisterPush(uniqueUser(), 'push')).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
+      });
+    });
+
     it('refuses a Category its Manifest doesn’t hold', async () => {
       const hash = await registeredHash(fixture);
       const request = { manifestHash: hash, ...staffInvitation, category: 'shift.reminder' };
@@ -362,6 +530,30 @@ const shiftChange: OperationalDay = { dayStart: '07:00', timeZone: 'America/Chic
 /** An org id no earlier test has used, so a real store can be kept between tests. */
 function uniqueOrg(): string {
   return `org_${crypto.randomUUID()}`;
+}
+
+/** A user id no earlier test has used. */
+function uniqueUser(): string {
+  return `usr_${crypto.randomUUID()}`;
+}
+
+/** A browser's `PushSubscription.toJSON()`, at an endpoint no earlier test has used. */
+function pushSubscription(): PushSubscriptionJson {
+  return {
+    endpoint: `https://web.push.apple.com/${crypto.randomUUID()}`,
+    expirationTime: null,
+    keys: {
+      p256dh:
+        'BPi7c8rSxYXSNDn0dIH-as6ep9iCBMVPuM-OvEWG9t-TBFa2EZbfoJ5nCGvlvgU7WFWTMpPE3IJbtJ-nR-qQYyI',
+      auth: 'XH2hl18Ys2whmkFGQqQNAA',
+    },
+  };
+}
+
+/** The id of an accepted registration; fails the test on a refusal. */
+function idOf(result: RegisterPushResult): string {
+  if (!result.ok) throw new Error(`registerPush refused: ${result.issues.join('; ')}`);
+  return result.id;
 }
 
 /** Registers `staffManifest` for the fixture's App and answers its hash. */
