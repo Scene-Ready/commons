@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.37.0 — 2026-12-11
+
+- `configs/base` and `configs/react`: New shared Biome configs that every repo extends from `biome.json` (`"extends": ["@scene-ready/commons/configs/base"]`), so lint and format rules are decided once (commons#111). `base` sets the house style (single quotes, 100 columns, semicolons, trailing commas), formats code, JSON and CSS but not Markdown or YAML, and lints with Biome's recommended rules plus what `@eslint/js` and `typescript-eslint` `recommended` enforced, every one at `error`. `react` adds the React domain and `useComponentExportOnlyModules`. Published through `biome-manifest.json`; needs `@biomejs/biome` 2.6 or later, a new optional peer dependency.
+
 ## 0.36.0 — 2026-12-11
 
 - `notifications`: **Breaking** for code that reads or sets `UserDefaults.highBreaksQuiet` or implements `Preferences` itself: `highBreaksQuiet` is gone (notifications#58). `high` Urgency is never held, quiet hours included (notifications' ADR 0005), so there is nothing for it to choose. `setDefaults` answers `invalid` for it, as for any field that isn't a user default. Quiet hours are now acted on: a `normal` Notification that arrives in them is held, and what they held goes out as one email when they end.
