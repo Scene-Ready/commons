@@ -166,7 +166,7 @@ It answers `{ ok: true }`, or `{ ok: false, reason }` with no `issues`:
 | `forbidden` | The calling App isn't the Platform: only `props.app === 'platform'` may set it. Checked first. |
 | `invalid`   | The org id, `dayStart` or `timeZone` broke a rule above.                                       |
 
-A later call for the same org replaces the earlier one, and each call is idempotent. `validateOperationalDay(orgId, day)` runs in the client before the call, which makes no call for a malformed day, and in the Worker on receipt; it returns the day with only these fields. A thrown RPC error is rethrown.
+A later call for the same org replaces the earlier one, and each call is idempotent. `validateOperationalDay(orgId, day)` runs in the client before the call, which makes no call for a malformed day, and in the Worker on receipt; it returns the day with only these fields, and the zone under its canonical name (`america/chicago` is stored as `America/Chicago`). A thrown RPC error is rethrown.
 
 ## Preferences
 

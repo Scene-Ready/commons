@@ -84,7 +84,8 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       return [...byHash.values()].filter((m): m is Manifest => !('issues' in m));
     },
     operationalDay(orgId) {
-      return operationalDays.get(orgId) ?? null;
+      const day = operationalDays.get(orgId);
+      return day ? { ...day } : null;
     },
     suppress(address) {
       suppressed.add(address.toLowerCase());
@@ -278,6 +279,24 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
     it('stores an org’s Operational Day set by the Platform', async () => {
       const orgId = uniqueOrg();
       expect(await fixture.notify.setOperationalDay(orgId, shiftChange)).toEqual({ ok: true });
+      expect(await fixture.operationalDay(orgId)).toEqual(shiftChange);
+    });
+
+    it.each([
+      ['the first minute of the day', { dayStart: '00:00', timeZone: 'America/Chicago' }],
+      ['the last minute of the day', { dayStart: '23:59', timeZone: 'UTC' }],
+    ])('stores a dayStart at %s', async (_, day) => {
+      const orgId = uniqueOrg();
+      expect(await fixture.notify.setOperationalDay(orgId, day)).toEqual({ ok: true });
+      expect(await fixture.operationalDay(orgId)).toEqual(day);
+    });
+
+    it('stores a time zone under its canonical name', async () => {
+      const orgId = uniqueOrg();
+      await fixture.notify.setOperationalDay(orgId, {
+        ...shiftChange,
+        timeZone: 'america/chicago',
+      });
       expect(await fixture.operationalDay(orgId)).toEqual(shiftChange);
     });
 

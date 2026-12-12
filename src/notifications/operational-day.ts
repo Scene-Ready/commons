@@ -21,13 +21,14 @@ export type OperationalDayResult = { ok: true } | { ok: false; reason: 'invalid'
 /**
  * Checks a `setOperationalDay` call: a non-empty org id, `dayStart` as `HH:MM`
  * and a time zone the runtime knows. The client checks it before the call and
- * notifications on receipt. Returns the day with only these fields, or `null`.
+ * notifications on receipt. Returns the day with only these fields and the
+ * zone under its canonical name (`america/chicago` is `America/Chicago`), or `null`.
  */
 export function validateOperationalDay(orgId: unknown, day: unknown): OperationalDay | null {
   if (!isNonEmptyString(orgId) || !isObject(day)) return null;
   const { dayStart, timeZone } = day;
   if (!isTime(dayStart) || !isTimeZone(timeZone)) return null;
-  return { dayStart, timeZone };
+  return { dayStart, timeZone: canonicalZone(timeZone) };
 }
 
 /** The `NOTIFY` binding's `setOperationalDay` method. */
@@ -53,4 +54,8 @@ export async function setOperationalDay(
   const checked = validateOperationalDay(orgId, day);
   if (!checked) return { ok: false, reason: 'invalid' };
   return binding.setOperationalDay(orgId, checked);
+}
+
+function canonicalZone(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
 }
