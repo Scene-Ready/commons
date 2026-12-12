@@ -13,7 +13,7 @@ ADR-0002 kept the build to plain `tsc`. `tsc` can't bundle, so it can't produce 
   - `dist/analytics/assets/` holds `analytics.js`, the whole client as one module, and `analytics-posthog.js`, a copy of the PostHog file it imports from next to itself.
 - **posthog-js is a dev dependency, pinned exactly**, because the bundled version is the one that ships. esbuild is a dev dependency too.
 - **`scene-ready-analytics-assets <dir>`** (`bin/`) copies `dist/analytics/assets/` into a site's static files.
-- **Only `src/analytics/posthog.ts` imports posthog-js.** ESLint enforces this.
+- **Only `src/analytics/posthog.ts` imports posthog-js.** Biome's `noRestrictedImports` enforces this (`biome.json`).
 
 ## Considered options
 

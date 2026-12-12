@@ -552,8 +552,8 @@ Planned next, each behind its own entry point: `m2m` (API errors; client-credent
 npm install
 npm test            # Vitest: Node, plus the fake issuer and the outbox on real D1 in workerd
 npm run typecheck   # tsc over src and tests; src also as Node resolves it (NodeNext)
-npm run lint        # ESLint; warnings fail
-npm run format      # Prettier (format:check in CI)
+npm run lint        # Biome lint, with the shared config (biome.json); every rule is an error
+npm run format      # Biome: formats and sorts imports (format:check in CI)
 npm run build       # dist/, as consumers get it
 npm run check:exports  # after build: imports every entry point from dist/ under plain Node
 npm run build:biome    # after bumping @biomejs/biome: regenerates the shared Biome configs

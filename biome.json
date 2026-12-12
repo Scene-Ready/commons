@@ -1,0 +1,72 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["./biome/base.json"],
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!package-lock.json"] },
+  "overrides": [
+    {
+      "includes": [
+        "src/**",
+        "!src/oidc/testing.ts",
+        "!src/analytics/testing.ts",
+        "!src/auth/testing.ts",
+        "!src/notifications/testing.ts",
+        "!src/notifications/preferences-fake.ts",
+        "!src/notifications/preferences-contract.ts",
+        "!src/geo/testing.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "./testing",
+                      "./testing.*",
+                      "**/oidc/testing",
+                      "**/oidc/testing.*",
+                      "**/analytics/testing",
+                      "**/analytics/testing.*",
+                      "**/auth/testing",
+                      "**/auth/testing.*",
+                      "**/notifications/testing",
+                      "**/notifications/testing.*",
+                      "**/notifications/preferences-fake*",
+                      "**/notifications/preferences-contract*",
+                      "**/geo/testing",
+                      "**/geo/testing.*"
+                    ],
+                    "message": "oidc/testing, analytics/testing, auth/testing, notifications/testing and geo/testing are for apps' tests: no production entry point may reach them."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/**", "!src/analytics/posthog.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["posthog-js", "posthog-js/*"],
+                    "message": "Only src/analytics/posthog.ts imports posthog-js: apps never install it, and the build bundles it."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
