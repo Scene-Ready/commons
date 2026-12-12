@@ -118,7 +118,13 @@ describe('outboxStatements', () => {
 
   /** env.DB, counting the statements prepared through it. */
   function countingDb() {
-    const db = { prepared: 0, prepare: (q: string) => (db.prepared++, env.DB.prepare(q)) };
+    const db = {
+      prepared: 0,
+      prepare: (q: string) => {
+        db.prepared++;
+        return env.DB.prepare(q);
+      },
+    };
     return db;
   }
 

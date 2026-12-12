@@ -264,7 +264,9 @@ export function validateNotifyInput<M extends Manifest>(
   }
   if (
     expiresAt !== undefined &&
-    (typeof expiresAt !== 'string' || !DATE_TIME.test(expiresAt) || isNaN(Date.parse(expiresAt)))
+    (typeof expiresAt !== 'string' ||
+      !DATE_TIME.test(expiresAt) ||
+      Number.isNaN(Date.parse(expiresAt)))
   ) {
     issues.push(
       'expiresAt must be an ISO 8601 date-time with an offset, such as 2026-12-08T19:45:00Z',

@@ -154,7 +154,8 @@ function ruleSet(entries) {
   const rules = {};
   for (const [name, setting] of entries.toSorted(([a], [b]) => a.localeCompare(b))) {
     const [group, rule] = name.split('/');
-    (rules[group] ??= {})[rule] = setting;
+    rules[group] ??= {};
+    rules[group][rule] = setting;
   }
   return rules;
 }

@@ -63,6 +63,7 @@ export function QrCode({
           />
           <g transform={logoTransform(plate)} shapeRendering="geometricPrecision">
             {plate.logo.paths.map((p, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the logo's paths are fixed and never reorder.
               <path key={i} d={p.d} fill={p.fill} />
             ))}
           </g>

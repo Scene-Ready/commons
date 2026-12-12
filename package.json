@@ -117,9 +117,9 @@
     "check:exports": "node scripts/check-exports.js",
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.build.json --noEmit && tsc -p tests/d1/tsconfig.json",
-    "lint": "biome lint .",
-    "format": "biome check --write --linter-enabled=false .",
-    "format:check": "biome check --linter-enabled=false .",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
     "test": "vitest run",
     "test:watch": "vitest"
   },

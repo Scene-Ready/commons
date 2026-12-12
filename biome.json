@@ -1,20 +1,11 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "extends": ["./biome/base.json"],
+  "extends": ["./biome/react.json"],
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**", "!package-lock.json"] },
   "overrides": [
     {
-      "includes": [
-        "src/**",
-        "!src/oidc/testing.ts",
-        "!src/analytics/testing.ts",
-        "!src/auth/testing.ts",
-        "!src/notifications/testing.ts",
-        "!src/notifications/preferences-fake.ts",
-        "!src/notifications/preferences-contract.ts",
-        "!src/geo/testing.ts"
-      ],
+      "includes": ["src/**"],
       "linter": {
         "rules": {
           "style": {
@@ -39,7 +30,11 @@
                       "**/geo/testing",
                       "**/geo/testing.*"
                     ],
-                    "message": "oidc/testing, analytics/testing, auth/testing, notifications/testing and geo/testing are for apps' tests: no production entry point may reach them."
+                    "message": "oidc/testing, analytics/testing, auth/testing, notifications/testing and geo/testing are test-only."
+                  },
+                  {
+                    "group": ["posthog-js", "posthog-js/*"],
+                    "message": "Only src/analytics/posthog.ts imports posthog-js; the build bundles it."
                   }
                 ]
               }
@@ -49,24 +44,17 @@
       }
     },
     {
-      "includes": ["src/**", "!src/analytics/posthog.ts"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": {
-              "level": "error",
-              "options": {
-                "patterns": [
-                  {
-                    "group": ["posthog-js", "posthog-js/*"],
-                    "message": "Only src/analytics/posthog.ts imports posthog-js: apps never install it, and the build bundles it."
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
+      "includes": [
+        "src/oidc/testing.ts",
+        "src/analytics/testing.ts",
+        "src/auth/testing.ts",
+        "src/notifications/testing.ts",
+        "src/notifications/preferences-fake.ts",
+        "src/notifications/preferences-contract.ts",
+        "src/geo/testing.ts",
+        "src/analytics/posthog.ts"
+      ],
+      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
     }
   ]
 }
