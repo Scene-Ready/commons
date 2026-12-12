@@ -2,9 +2,9 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
-## 0.39.1 — 2026-12-11
+## 0.40.0 — 2026-12-11
 
-- `configs/base`: Leaves `worker-configuration.d.ts`, the file `wrangler types` writes, unlinted and unformatted (commons#118): base's `files.includes` excludes it. A Workers repo's copy held about 190 findings, and formatting it was wrong anyway, as the next `wrangler types` rewrites it. A repo's own `files.includes` adds to base's list, so it lists only its own exclusions, without a leading `**`, which Biome's `noBiomeFirstException` already fails.
+- `configs/base`: Leaves `worker-configuration.d.ts`, the file `wrangler types` writes, unlinted and unformatted (commons#118): base's `files.includes` excludes it. A Workers repo's copy held about 190 findings, and formatting it was wrong anyway, as the next `wrangler types` rewrites it. **Breaking** for a repo that sets its own `files.includes`: that list now adds to base's `["**", "!**/worker-configuration.d.ts"]` instead of standing alone. A leading `**` fails `noBiomeFirstException`, so drop it and keep only the exclusions (`["!package-lock.json"]`). A positive pattern such as `src/**` no longer narrows what Biome checks, so exclude the rest instead.
 
 ## 0.39.0 — 2026-12-11
 

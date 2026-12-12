@@ -212,7 +212,7 @@ describe("wrangler's generated worker-configuration.d.ts", () => {
     expect(result.status).toBe(0);
   });
 
-  it('is the only declaration file skipped', () => {
+  it('still lints another declaration file with the same content', () => {
     const result = biomeCi('base', { 'env.d.ts': WORKER_CONFIGURATION });
 
     expect(result.status).not.toBe(0);

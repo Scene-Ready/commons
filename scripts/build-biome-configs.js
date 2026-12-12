@@ -73,10 +73,9 @@ const TEST_DOMAIN = 'test';
 // How many `biome explain` processes run at once.
 const EXPLAIN_CONCURRENCY = 16;
 
-// Files a tool generates and a repo commits. Biome neither lints nor formats
-// them: the next run rewrites them (commons#118). A repo's own
-// `files.includes` adds to base's list, so the exclusion holds unless the
-// repo's list starts again with `**`, which noBiomeFirstException fails.
+// Files a tool generates and a repo commits, which Biome neither lints nor
+// formats: the next run rewrites them. The README says what this means for a
+// repo's own `files.includes` (commons#118).
 const GENERATED = [
   '**/worker-configuration.d.ts', // `wrangler types`
 ];
