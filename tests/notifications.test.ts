@@ -11,6 +11,7 @@ import {
   notify,
   type RegisterResult,
   register,
+  setOperationalDay,
   validateEmailInput,
   validateManifest,
   validateNotifyInput,
@@ -485,6 +486,38 @@ describe('the notify() client', () => {
     const binding = fakeNotify([]);
     expect(await register(binding, manifest)).toEqual(registered);
     expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
+  });
+});
+
+describe('the setOperationalDay() client', () => {
+  const shiftChange = { dayStart: '07:00', timeZone: 'America/Chicago' };
+
+  it('sends a valid day with only its own fields, and returns the answer', async () => {
+    const binding = { setOperationalDay: vi.fn(async () => ({ ok: true }) as const) };
+    const day = { ...shiftChange, label: 'A shift' };
+    expect(await setOperationalDay(binding, 'org_boone', day)).toEqual({ ok: true });
+    expect(binding.setOperationalDay).toHaveBeenCalledWith('org_boone', shiftChange);
+  });
+
+  it('answers invalid, and makes no call, for a malformed day', async () => {
+    const binding = { setOperationalDay: vi.fn() };
+    const day = { ...shiftChange, timeZone: 'Central' };
+    expect(await setOperationalDay(binding, 'org_boone', day)).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(binding.setOperationalDay).not.toHaveBeenCalled();
+  });
+
+  it('rethrows a thrown RPC error', async () => {
+    const binding = {
+      setOperationalDay: vi.fn(async () => {
+        throw new Error('notifications unreachable');
+      }),
+    };
+    await expect(setOperationalDay(binding, 'org_boone', shiftChange)).rejects.toThrow(
+      'notifications unreachable',
+    );
   });
 });
 

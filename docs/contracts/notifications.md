@@ -145,6 +145,29 @@ A Notification's email uses the design-system's `wrapSimpleMessage`:
 
 The unsubscribe link goes in the wrapper's footer (design-system#36, notifications#19).
 
+## Operational Day
+
+An org's Operational Day says when its day starts: the shift change. It lives in the Platform (scene-ready-app's ADR-0003), and a user's Digest can follow it (`DigestAt { kind: 'rollover', orgId }`, below). notifications never fetches it: the Platform tells notifications whenever it changes, and once for every org (notifications#59).
+
+```ts
+await setOperationalDay(env.NOTIFY, orgId, { dayStart: '07:00', timeZone: 'America/Chicago' });
+```
+
+| Field      | Rule                                         |
+| ---------- | -------------------------------------------- |
+| `orgId`    | auth organization id. Non-empty.             |
+| `dayStart` | 24-hour `HH:MM`, from `00:00` to `23:59`.    |
+| `timeZone` | An IANA time zone, such as `America/Denver`. |
+
+It answers `{ ok: true }`, or `{ ok: false, reason }` with no `issues`:
+
+| Reason      | Meaning                                                                                        |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| `forbidden` | The calling App isn't the Platform: only `props.app === 'platform'` may set it. Checked first. |
+| `invalid`   | The org id, `dayStart` or `timeZone` broke a rule above.                                       |
+
+A later call for the same org replaces the earlier one, and each call is idempotent. `validateOperationalDay(orgId, day)` runs in the client before the call, which makes no call for a malformed day, and in the Worker on receipt; it returns the day with only these fields. A thrown RPC error is rethrown.
+
 ## Preferences
 
 A user's Preferences live in the notifications Worker; auth's settings screen reads and writes them through a separate `Preferences` entrypoint (notifications#18, its ADR 0003). The types are `Preferences` and its result types in `@scene-ready/commons/notifications`.

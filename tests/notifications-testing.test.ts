@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { defineNotifications, type EmailInput, notify } from '../src/notifications/index.js';
 import { createFakeNotify, notifyContract } from '../src/notifications/testing.js';
 
-notifyContract('createFakeNotify', async () => ({
-  notify: createFakeNotify({ app: 'platform' })
+notifyContract('createFakeNotify', async () => {
+  const fake = createFakeNotify({ app: 'platform' })
     .suppress('bounced@example.com')
-    .failSendsTo('refused@example.com'),
-  app: 'platform',
-  deliverable: 'Reyes@Example.com',
-  suppressed: 'bounced@example.com',
-  failing: 'refused@example.com',
-}));
+    .failSendsTo('refused@example.com');
+  return {
+    notify: fake,
+    app: 'platform',
+    deliverable: 'Reyes@Example.com',
+    suppressed: 'bounced@example.com',
+    failing: 'refused@example.com',
+    otherApp: createFakeNotify({ app: 'quarters' }),
+    operationalDay: async (orgId) => fake.operationalDay(orgId),
+  };
+});
 
 const invitation: EmailInput = {
   to: 'Sam@Example.test',
