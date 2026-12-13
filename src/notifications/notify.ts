@@ -72,7 +72,7 @@ export type NotifyResult =
   | {
       ok: true;
       id: string;
-      /** The Channels it went out on, at least one; empty when it was held for the Digest or quiet hours. */
+      /** The Channels it went out on; empty only when it was held for the Digest or quiet hours. */
       channels: Channel[];
     }
   | Invalid
