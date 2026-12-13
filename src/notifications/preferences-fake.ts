@@ -26,9 +26,9 @@ import {
 } from './index.js';
 
 /**
- * The `NOTIFY_PREFERENCES` binding, with no Worker behind it. Email is the only
- * Channel it can reach anyone on, as with a user who has stored no Contact
- * point. It refuses no caller: notifications refuses any but auth at the
+ * The `NOTIFY_PREFERENCES` binding, with no Worker behind it. It reaches
+ * everyone by email, and by push those with a Push subscription; never by SMS,
+ * as with a user who has stored no phone number. It refuses no caller: notifications refuses any but auth at the
  * binding, which a fake has none of.
  */
 export interface FakePreferences extends Preferences {
@@ -40,6 +40,17 @@ export interface FakePreferences extends Preferences {
    * breaks the rules.
    */
   register(manifest: Manifest): this;
+  /**
+   * Stores a Push subscription, as `NOTIFY.registerPush` does for `app`, and
+   * answers its id. An `endpoint` already stored moves to this user under its
+   * id; without one, each call stores a new device.
+   */
+  addPushSubscription(subscription: {
+    userId: string;
+    app: string;
+    device: string;
+    endpoint?: string;
+  }): string;
   /** Makes every call reject, as when notifications can't be reached. */
   down(): this;
 }
@@ -49,7 +60,10 @@ export function createFakePreferences(): FakePreferences {
   const registry = new Map<string, Manifest>();
   const users = new Map<string, StoredUser>();
   const requirements = new Map<string, Set<string>>();
+  const pushByEndpoint = new Map<string, StoredPush>();
   let isDown = false;
+  const pushOf = (userId: string) =>
+    [...pushByEndpoint.values()].filter((p) => p.userId === userId);
 
   const user = (id: string): StoredUser => {
     let found = users.get(id);
@@ -75,13 +89,39 @@ export function createFakePreferences(): FakePreferences {
       registry.set(checked.manifest.app, checked.manifest);
       return this;
     },
+    addPushSubscription({ userId, app, device, endpoint }) {
+      const key = endpoint ?? `https://push.invalid/${crypto.randomUUID()}`;
+      const id = pushByEndpoint.get(key)?.id ?? `psh_${crypto.randomUUID()}`;
+      pushByEndpoint.set(key, { id, userId, app, device, createdAt: new Date().toISOString() });
+      return id;
+    },
     down() {
       isDown = true;
       return this;
     },
+    async listPushSubscriptions(userId) {
+      await reachable();
+      return pushOf(userId).map(({ id, app, device, createdAt }) => ({
+        id,
+        app,
+        device,
+        createdAt,
+        lastUsedAt: null,
+      }));
+    },
+    async removePushSubscription(userId, id) {
+      await reachable();
+      const issues = idIssues({ userId, id });
+      if (issues.length) return { ok: false, reason: 'invalid', issues };
+      for (const [endpoint, push] of pushByEndpoint) {
+        if (push.id === id && push.userId === userId) pushByEndpoint.delete(endpoint);
+      }
+      return { ok: true };
+    },
     async getSettings(userId, orgIds) {
       await reachable();
-      return settingsOf(registry, user(userId), orgIds, requirements);
+      const channels: Channel[] = pushOf(userId).length ? ['email', 'push'] : ['email'];
+      return settingsOf(registry, user(userId), orgIds, requirements, channels);
     },
     async setDefaults(userId, patch) {
       await reachable();
@@ -147,15 +187,20 @@ export function createFakePreferences(): FakePreferences {
   return fake;
 }
 
+interface StoredPush {
+  id: string;
+  userId: string;
+  app: string;
+  device: string;
+  createdAt: string;
+}
+
 interface StoredUser {
   defaults: DefaultsPatch;
   overrides: Map<string, CategoryOverride>;
   mutedApps: Set<string>;
   mutedOrgs: Set<string>;
 }
-
-/** Where anyone can be reached: email only, as for a user with no Contact point stored. */
-const REACHABLE: readonly Channel[] = ['email'];
 
 /** What a user who has set nothing reads: the contract's documented defaults. */
 const DEFAULT_USER_DEFAULTS: UserDefaults = {
@@ -171,6 +216,7 @@ function settingsOf(
   stored: StoredUser,
   orgIds: string[],
   requirements: Map<string, Set<string>>,
+  reachable: Channel[],
 ): Settings {
   const defaults = structuredClone({ ...DEFAULT_USER_DEFAULTS, ...stored.defaults });
   const apps = [...registry.values()].map((manifest) => ({
@@ -180,7 +226,7 @@ function settingsOf(
       const override = stored.overrides.get(id) ?? null;
       return {
         ...labelOf(id, rules),
-        channels: rules.allowed.filter((c) => REACHABLE.includes(c)),
+        channels: rules.allowed.filter((c) => reachable.includes(c)),
         override: override && structuredClone(override),
         effective: clampChoice(rules, defaults.channels, override),
         locked: !rules.userCanDisable,
@@ -190,7 +236,7 @@ function settingsOf(
     }),
   }));
   const mutes = { apps: [...stored.mutedApps], orgs: [...stored.mutedOrgs] };
-  return { defaults, apps, mutes, reachable: [...REACHABLE] };
+  return { defaults, apps, mutes, reachable };
 }
 
 function labelOf(id: string, { label, description }: Category) {

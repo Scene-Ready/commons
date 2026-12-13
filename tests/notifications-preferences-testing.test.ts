@@ -10,6 +10,9 @@ preferencesContract('createFakePreferences', async () => ({
     fake.register(manifest);
   },
   app: 'platform',
+  registerPush: async (userId, subscription, device) => {
+    fake.addPushSubscription({ userId, app: 'platform', device, endpoint: subscription.endpoint });
+  },
 }));
 
 const manifest = (categories: Manifest['categories']): Manifest => ({

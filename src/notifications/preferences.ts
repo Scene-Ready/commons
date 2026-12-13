@@ -88,7 +88,7 @@ export interface Settings {
   defaults: UserDefaults;
   apps: AppCategories<CategorySettings>[];
   mutes: { apps: string[]; orgs: string[] };
-  /** The Channels the user can be reached on. Email always. */
+  /** The Channels the user can be reached on. Email always; push while they have a Push subscription. */
   reachable: Channel[];
 }
 
@@ -105,6 +105,25 @@ export interface RequirementSetting extends CategoryLabel {
 
 /** Every write answers this. Writes are idempotent. */
 export type PreferencesResult = { ok: true } | Invalid | { ok: false; reason: 'unknown_category' };
+
+/**
+ * One of a user's Push subscriptions, a device, as auth's settings screen lists
+ * it. Never its endpoint, a capability URL, or its keys.
+ */
+export interface PushSubscriptionListing {
+  id: string;
+  /** The App whose service worker subscribed. */
+  app: string;
+  /** The label the App gave it, such as `iPhone · Safari`. */
+  device: string;
+  /** ISO 8601, such as `2026-12-12T17:30:00.000Z`. */
+  createdAt: string;
+  /** When a push to it last succeeded, ISO 8601, or `null` for never. */
+  lastUsedAt: string | null;
+}
+
+/** `removePushSubscription` answers this. Removal is idempotent. */
+export type RemovePushResult = { ok: true } | Invalid;
 
 /** The notifications Worker's `Preferences` entrypoint, as auth sees it over `NOTIFY_PREFERENCES`. */
 export interface Preferences {
@@ -134,4 +153,11 @@ export interface Preferences {
   ): Promise<PreferencesResult>;
   /** Active Categories grouped by App, each marked required or not, for auth's org admin page. */
   listRequirements(orgId: string): Promise<AppCategories<RequirementSetting>[]>;
+  /** The user's Push subscriptions, from every App. */
+  listPushSubscriptions(userId: string): Promise<PushSubscriptionListing[]>;
+  /**
+   * Removes one of the user's Push subscriptions. An id that isn't theirs,
+   * or no longer exists, is `{ ok: true }` and changes nothing.
+   */
+  removePushSubscription(userId: string, id: string): Promise<RemovePushResult>;
 }

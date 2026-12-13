@@ -11,10 +11,13 @@ import {
   notify,
   type RegisterResult,
   register,
+  registerPush,
   setOperationalDay,
+  unregisterPush,
   validateEmailInput,
   validateManifest,
   validateNotifyInput,
+  validateRegisterPush,
 } from '../src/notifications';
 
 const message: EmailInput = {
@@ -518,6 +521,122 @@ describe('the setOperationalDay() client', () => {
     await expect(setOperationalDay(binding, 'org_boone', shiftChange)).rejects.toThrow(
       'notifications unreachable',
     );
+  });
+});
+
+/** A browser's `PushSubscription.toJSON()`. */
+const subscription = {
+  endpoint: 'https://web.push.apple.com/QGuQyavXutnMH3_x2u8qhYE',
+  expirationTime: null,
+  keys: {
+    p256dh:
+      'BF4dXWIwZwGNO38MYzrmzJcUXpHPMjqdngxu3mG1RZFzD9c-x4xZzf3sbI7ZOEVWmv-Ox8Wr9akpipPqKvWzO-w',
+    auth: 'XH2hl18Ys2whmkFGQqQNAA',
+  },
+};
+
+function pushIssues(userId: unknown, sub: unknown, device: unknown): string[] {
+  const result = validateRegisterPush(userId, sub, device);
+  return result.ok ? [] : result.issues;
+}
+
+describe('validateRegisterPush', () => {
+  it('accepts a browser’s subscription, keeping only the contract’s fields', () => {
+    const extra = { ...subscription, options: { userVisibleOnly: true } };
+    expect(validateRegisterPush('usr_reyes', extra, 'iPhone · Safari')).toEqual({
+      ok: true,
+      subscription,
+      device: 'iPhone · Safari',
+    });
+  });
+
+  it('keeps an expirationTime given as a number', () => {
+    const expiring = { ...subscription, expirationTime: 1797638400000 };
+    const result = validateRegisterPush('usr_reyes', expiring, 'Pixel 9');
+    expect(result.ok && result.subscription.expirationTime).toBe(1797638400000);
+  });
+
+  it.each([
+    ['an empty user id', '', subscription, 'Pixel 9'],
+    ['an endpoint that isn’t https', 'u', { ...subscription, endpoint: 'http://push.test/a' }, 'P'],
+    ['an endpoint that isn’t a URL', 'u', { ...subscription, endpoint: 'push' }, 'P'],
+    [
+      'a p256dh that isn’t a P-256 public key',
+      'u',
+      { ...subscription, keys: { ...subscription.keys, p256dh: 'BF4dXWIw' } },
+      'P',
+    ],
+    [
+      'an auth secret that isn’t 16 bytes',
+      'u',
+      { ...subscription, keys: { ...subscription.keys, auth: 'XH2hl18Ys2whmkFG' } },
+      'P',
+    ],
+    [
+      'keys in standard base64',
+      'u',
+      { ...subscription, keys: { ...subscription.keys, auth: 'XH2hl18Ys2whmkFGQqQNAA==' } },
+      'P',
+    ],
+    ['no keys', 'u', { endpoint: subscription.endpoint }, 'P'],
+    [
+      'an expirationTime that isn’t a number',
+      'u',
+      { ...subscription, expirationTime: 'soon' },
+      'P',
+    ],
+    ['an empty device label', 'u', subscription, ' '],
+    ['a device label of two lines', 'u', subscription, 'iPhone\nSafari'],
+    ['a device label over 100 characters', 'u', subscription, 'x'.repeat(101)],
+  ])('answers one issue for %s', (_, userId, sub, device) => {
+    expect(pushIssues(userId, sub, device)).toHaveLength(1);
+  });
+
+  it('names every issue', () => {
+    expect(pushIssues('', { endpoint: 'push', keys: {} }, '')).toHaveLength(5);
+  });
+});
+
+describe('the registerPush() client', () => {
+  it('sends a valid subscription with only its own fields, and returns the answer', async () => {
+    const binding = { registerPush: vi.fn(async () => ({ ok: true, id: 'psh_1' }) as const) };
+    const extra = { ...subscription, options: { userVisibleOnly: true } };
+    expect(await registerPush(binding, 'usr_reyes', extra, 'Pixel 9')).toEqual({
+      ok: true,
+      id: 'psh_1',
+    });
+    expect(binding.registerPush).toHaveBeenCalledWith('usr_reyes', subscription, 'Pixel 9');
+  });
+
+  it('answers invalid with every issue, and makes no call, for a malformed subscription', async () => {
+    const binding = { registerPush: vi.fn() };
+    const sub = { ...subscription, endpoint: 'http://push.test/a' };
+    expect(await registerPush(binding, 'usr_reyes', sub, '')).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: [expect.any(String), expect.any(String)],
+    });
+    expect(binding.registerPush).not.toHaveBeenCalled();
+  });
+});
+
+describe('the unregisterPush() client', () => {
+  it('sends the endpoint and returns the answer', async () => {
+    const binding = { unregisterPush: vi.fn(async () => ({ ok: true }) as const) };
+    expect(await unregisterPush(binding, 'usr_reyes', subscription.endpoint)).toEqual({
+      ok: true,
+    });
+    expect(binding.unregisterPush).toHaveBeenCalledWith('usr_reyes', subscription.endpoint);
+  });
+
+  it('answers invalid, and makes no call, for an endpoint that isn’t https', async () => {
+    const binding = { unregisterPush: vi.fn() };
+    expect(await unregisterPush(binding, 'usr_reyes', 'push')).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: [expect.any(String)],
+    });
+    expect(binding.unregisterPush).not.toHaveBeenCalled();
   });
 });
 

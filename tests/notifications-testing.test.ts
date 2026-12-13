@@ -12,8 +12,17 @@ notifyContract('createFakeNotify', async () => {
     deliverable: 'Reyes@Example.com',
     suppressed: 'bounced@example.com',
     failing: 'refused@example.com',
-    otherApp: createFakeNotify({ app: 'quarters' }),
+    otherApp: fake.as('quarters'),
     operationalDay: async (orgId) => fake.operationalDay(orgId),
+    pushSubscriptions: async (userId) =>
+      fake.pushSubscriptions
+        .filter((s) => s.userId === userId)
+        .map(({ id, app, subscription, device }) => ({
+          id,
+          app,
+          endpoint: subscription.endpoint,
+          device,
+        })),
   };
 });
 
