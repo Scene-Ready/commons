@@ -69,7 +69,12 @@ export type NotifyReason = (typeof NOTIFY_REASONS)[number];
 export type Invalid = { ok: false; reason: 'invalid'; issues: string[] };
 
 export type NotifyResult =
-  | { ok: true; id: string }
+  | {
+      ok: true;
+      id: string;
+      /** The Channels it went out on; empty only when it was held for the Digest or quiet hours. */
+      channels: Channel[];
+    }
   | Invalid
   | { ok: false; reason: Exclude<NotifyReason, 'invalid'> };
 
