@@ -68,7 +68,8 @@ export interface FakePushSubscription {
  * `validateRegisterPush` and keeps one Push subscription per endpoint;
  * `unregisterPush` removes only the user's own, from the same App. It models no
  * Preferences, Directory or Policy: a valid Notification under a registered
- * Manifest is always `{ ok: true, id }`, and no Category ever retires.
+ * Manifest is always `{ ok: true, id, channels: ['email'] }`, as for a user
+ * reached by email alone, and no Category ever retires.
  */
 export interface FakeNotify extends Notify {
   /** Each email sent, in order, with only the fields the contract defines; none it refused. */
@@ -168,7 +169,7 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       const checked = validateNotifyInput(input, found);
       if (!checked.ok) return checked;
       notifications.push(checked.input);
-      return { ok: true, id: crypto.randomUUID() };
+      return { ok: true, id: crypto.randomUUID(), channels: ['email'] };
     },
     async setOperationalDay(orgId, day): Promise<OperationalDayResult> {
       if (app !== OPERATIONAL_DAY_APP) return { ok: false, reason: 'forbidden' };

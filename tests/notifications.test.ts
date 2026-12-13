@@ -406,8 +406,12 @@ describe('the notify() client', () => {
   }
 
   it('sends the validated input with the Manifest hash, and returns the answer', async () => {
-    const binding = fakeNotify([{ ok: true, id: 'ntf_1' }]);
-    expect(await notify(binding, manifest, input)).toEqual({ ok: true, id: 'ntf_1' });
+    const binding = fakeNotify([{ ok: true, id: 'ntf_1', channels: ['email', 'push'] }]);
+    expect(await notify(binding, manifest, input)).toEqual({
+      ok: true,
+      id: 'ntf_1',
+      channels: ['email', 'push'],
+    });
     expect(binding.notify).toHaveBeenCalledWith({
       manifestHash: await manifestHash(manifest),
       ...input,
@@ -438,9 +442,13 @@ describe('the notify() client', () => {
   it('on manifest_required, registers the Manifest and retries once', async () => {
     const binding = fakeNotify([
       { ok: false, reason: 'manifest_required' },
-      { ok: true, id: 'ntf_2' },
+      { ok: true, id: 'ntf_2', channels: ['email'] },
     ]);
-    expect(await notify(binding, manifest, input)).toEqual({ ok: true, id: 'ntf_2' });
+    expect(await notify(binding, manifest, input)).toEqual({
+      ok: true,
+      id: 'ntf_2',
+      channels: ['email'],
+    });
     expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
     expect(binding.notify).toHaveBeenCalledTimes(2);
   });

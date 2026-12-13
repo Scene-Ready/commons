@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.42.0 — 2026-12-13
+
+- `notifications`: **Breaking** for code that builds a `NotifyResult` itself, such as a test double: `{ ok: true }` gains `channels: Channel[]`, the Channels the Notification went out on, empty when it was held for the Digest or quiet hours (notifications#74). notifications now sends push from `notify()`, to each of the user's Push subscriptions, alongside email; `ok` is true when at least one Channel succeeded. `send_failed` also covers a push no device's push service accepted. An App that only reads `ok` and `id` changes nothing.
+- `notifications/testing`: `createFakeNotify` answers a valid Notification with `channels: ['email']`.
+
 ## 0.41.0 — 2026-12-12
 
 - `notifications`: **Breaking** for code that implements `Notify` or `Preferences` itself, such as a test double: Push subscriptions (commons#120, notifications#28). `Notify` gains `pushPublicKey()`, the VAPID public key for `pushManager.subscribe`; `registerPush(userId, subscription, device)`, idempotent on the endpoint, answering `{ ok: true, id }` with the same id each time; and `unregisterPush(userId, endpoint)`, which removes only the user's own subscription from the calling App. Both answer `invalid` with `issues`. New clients `registerPush` and `unregisterPush`, which make no call for an invalid one, and `validateRegisterPush` and `validateUnregisterPush`, which the clients and notifications both run: an https endpoint, a 65-byte P-256 `p256dh` and a 16-byte `auth`, both base64url, and a device label of one line up to 100 characters. `Preferences` gains `listPushSubscriptions(userId)` (`PushSubscriptionListing`: id, App, device, `createdAt`, `lastUsedAt`; never the endpoint or keys) and `removePushSubscription(userId, id)`. `Settings.reachable` holds `push` while the user has a Push subscription. An app that only types its bindings changes nothing.

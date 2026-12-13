@@ -65,7 +65,7 @@ describe('createFakeNotify', () => {
     const result = await notify(fake, staff, { ...shiftCovered, category: 'shift.covered' });
     await notify(fake, staff, { ...shiftCovered, category: 'shift.covered', title: '' });
 
-    expect(result).toEqual({ ok: true, id: expect.any(String) });
+    expect(result).toEqual({ ok: true, id: expect.any(String), channels: ['email'] });
     expect(fake.notifications).toEqual([{ ...shiftCovered, category: 'shift.covered' }]);
     expect(fake.manifests).toEqual([staff]);
   });
