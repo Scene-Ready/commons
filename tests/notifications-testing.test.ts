@@ -23,8 +23,37 @@ notifyContract('createFakeNotify', async () => {
           endpoint: subscription.endpoint,
           device,
         })),
+    notification: async () => {
+      const sent = await notify(fake, staffManifest, staffShift);
+      if (!sent.ok) throw new Error(`notify refused: ${sent.reason}`);
+      return sent.id;
+    },
+    acknowledged: async (id) => fake.acknowledged.includes(id),
   };
 });
+
+const staffManifest = defineNotifications({
+  app: 'platform',
+  categories: {
+    'shift.open': {
+      label: 'Open shifts',
+      allowed: ['push', 'sms'],
+      default: ['push'],
+      userCanDisable: false,
+      urgency: 'high',
+      digest: 'never',
+    },
+  },
+});
+
+const staffShift = {
+  userId: 'usr_reyes',
+  orgId: 'org_boone',
+  category: 'shift.open',
+  title: 'Boone FD needs 2 EMTs tonight',
+  body: '19:00 to 07:00 at Station 1.',
+  link: '/shifts/x7d2',
+} as const;
 
 const invitation: EmailInput = {
   to: 'Sam@Example.test',

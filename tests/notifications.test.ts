@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ack,
   defineNotifications,
   type EmailInput,
   type Manifest,
@@ -671,5 +672,23 @@ describe('defineNotifications', () => {
     expect(() => defineNotifications(bad as unknown as Manifest)).toThrow(
       /Shift.*must match[\s\S]*default must hold only Channels in allowed/,
     );
+  });
+});
+
+describe('the ack() client', () => {
+  it('acknowledges a Notification by its id', async () => {
+    const binding = { ack: vi.fn(async () => ({ ok: true }) as const) };
+    expect(await ack(binding, 'ntf_1')).toEqual({ ok: true });
+    expect(binding.ack).toHaveBeenCalledWith('ntf_1');
+  });
+
+  it('answers invalid for an empty id, and makes no call', async () => {
+    const binding = { ack: vi.fn() };
+    expect(await ack(binding, ' ')).toEqual({
+      ok: false,
+      reason: 'invalid',
+      issues: [expect.any(String)],
+    });
+    expect(binding.ack).not.toHaveBeenCalled();
   });
 });

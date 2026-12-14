@@ -117,7 +117,7 @@ There's no `data` field and no display type: an App keeps those in its own inbox
 
 `{ ok: true, id, channels }`, or `{ ok: false, reason }` with no `id`. `invalid` carries `issues: string[]`. A thrown RPC error is rethrown, never turned into a reason.
 
-`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, and otherwise `send_failed`.
+`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it, `sms` when the text was handed to the SMS provider. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, and otherwise `send_failed`.
 
 The reasons, in the order Policy checks them:
 
@@ -132,7 +132,7 @@ The reasons, in the order Policy checks them:
 | `no_contact_point` | The user's email is unverified, or they are banned (other than a 2FA lockout). Apps can't tell which.    |
 | `unavailable`      | notifications has no cached Contact point and auth is unreachable. Nothing was sent; the App may retry.  |
 | `suppressed`       | The Contact point is suppressed: a hard bounce, a complaint about Transactional email, or a STOP reply.  |
-| `send_failed`      | The email provider refused the send, or no device's push service accepted the push. Only that.           |
+| `send_failed`      | The email or SMS provider refused the send, or no device's push service accepted the push. Only that.    |
 
 The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null`, `isMember(userId, organizationId)` → `boolean`, and `orgNames(organizationIds)` → the names of the orgs auth knows, by id, which title a Digest's sections. A Contact point is verified and active.
 
@@ -200,6 +200,16 @@ await unregisterPush(env.NOTIFY, userId, endpoint);
 
 notifications deletes a subscription when the push service answers that it is gone (404 or 410). A Notification whose Category allows `push`, with push on in the user's Preferences, goes to each of the user's Push subscriptions, from every App, made with notifications' current VAPID key; one held for the Digest or quiet hours goes by email only.
 
+## Acknowledgement
+
+An App tells notifications that the user saw a Notification, when they tap its push or open it in the App. That Acknowledges it, and stops its Escalation: a `high` Notification whose push isn't Acknowledged in time goes by SMS (notifications#88).
+
+```ts
+await ack(env.NOTIFY, id);
+```
+
+`id` is the one `notify()` answered. `ack` answers `{ ok: true }`, and is idempotent: an id the calling App (`props.app`) never sent, an unknown one included, changes nothing. An empty id is `{ ok: false, reason: 'invalid', issues }`, and the client makes no call for one. A thrown RPC error is rethrown.
+
 ## Preferences
 
 A user's Preferences live in the notifications Worker; auth's settings screen reads and writes them through a separate `Preferences` entrypoint (notifications#18, its ADR 0003). The types are `Preferences` and its result types in `@scene-ready/commons/notifications`.
@@ -243,7 +253,8 @@ The binding is the only thing trusted (ADR 0002). Methods take `userId`, or `act
   - `digest`: the Manifest's `digest` rule, `never`, `allowed` or `default`. The screen offers "Immediately" or "In my Digest" unless it is `never`.
   - `requiredBy`: the orgs among `orgIds` that require it. It keeps every choice, since overrides are per user: turning it off stops it from the other orgs only, and the screen says "Required by <org>".
 - `mutes`: `{ apps, orgs }`.
-- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; push while the user has a Push subscription; SMS only with a phone number stored in notifications.
+- `reachable`: the Channels the user can be reached on. Email always, since the user is signed in to auth with a verified email; push while the user has a Push subscription; SMS while their phone number is verified and they consent to texts at it.
+- `phone`: the user's one phone number, or `null`: `{ last4, verified, consent }`. `last4` is its last 4 digits; the whole number never leaves notifications. `consent` is `{ givenAt, wordingVersion }`, or `null` while the user hasn't given it.
 
 auth turns App and org ids into names itself. `DeliveryMode` is `immediate`, `digest` or `off`.
 
@@ -274,3 +285,41 @@ Every write answers `{ ok: true }`, `{ ok: false, reason: 'invalid', issues }` o
 `removePushSubscription(userId, id)` removes one. It answers `{ ok: true }`, and is idempotent: an id that isn't the user's, or no longer exists, changes nothing. An empty id is `{ ok: false, reason: 'invalid', issues }`.
 
 Preferences are never rewritten when a Manifest changes. Rows already stored are clamped when Policy reads them.
+
+### Phone number and SMS consent
+
+A user has at most one phone number, a Contact point for SMS once it is verified and they consent to texts at it (notifications' ADR 0003, notifications#85). Both are the user's own: auth calls these only for the signed-in user, and an org can neither add a number nor give consent.
+
+| Method                            | Does                                                                                                                                                                  |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `addPhone(userId, number)`        | Stores `number`, unverified, and texts a code to it. A different number replaces the stored one at once, with its consent. The verified number again changes nothing. |
+| `confirmPhone(userId, code)`      | Verifies the pending number with the six-digit code texted to it.                                                                                                     |
+| `removePhone(userId)`             | Removes the number and its consent. Idempotent.                                                                                                                       |
+| `giveSmsConsent(userId, consent)` | Records consent to texts at the verified number. Given again while it stands, it changes nothing.                                                                     |
+| `withdrawSmsConsent(userId)`      | Withdraws it. Texts stop and the number stays. A Preference, not a Suppression. Idempotent.                                                                           |
+
+`number` is a US number in any common form, `(515) 555-0123` or `+1 515 555 0123`. `validatePhoneNumber(number)` answers it as E.164, `+15155550123`, or `invalid`; auth runs it before it calls, and notifications on receipt. It checks the form only: notifications finds out whether the number takes texts when it sends the code. Adding the pending number again texts a new code.
+
+`consent` is what auth passes when the user ticks the box, checked by `validateSmsConsent`, which auth and notifications both run:
+
+| Field            | Rule                                                                                         |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `wordingVersion` | The version of the consent wording shown beside the box. One line, 1 to 64 characters.       |
+| `ip`             | The user's IPv4 or IPv6 address, as auth received the request.                               |
+| `userAgent`      | The browser's `User-Agent`. One non-empty line; one past 512 characters is cut, not refused. |
+
+notifications adds the number, the time and the medium (web settings) and keeps the record. The box is optional and starts unticked, beside the wording in notifications' `docs/sms-campaign-submission.md`.
+
+Each answers `{ ok: true }` or `{ ok: false, reason }`, `invalid` with `issues`:
+
+| Reason              | From             | Meaning                                                                                   |
+| ------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `invalid`           | every method     | An empty user id, a number or consent `validate*` refuses, or a code that isn't 6 digits. |
+| `rate_limited`      | `addPhone`       | Too many codes for this user or number lately. The stored number is as it was.            |
+| `suppressed`        | `addPhone`       | The number replied STOP. The stored number is as it was.                                  |
+| `send_failed`       | `addPhone`       | The code couldn't be texted. The stored number is as it was.                              |
+| `wrong_code`        | `confirmPhone`   | Not the code texted. The user may try again.                                              |
+| `expired`           | `confirmPhone`   | No code is pending, it expired, or its tries are used up. Add the number again.           |
+| `no_verified_phone` | `giveSmsConsent` | The user has no number, or hasn't verified it.                                            |
+
+The code's lifetime, the tries it allows and the rate limits are notifications'; the contract suite leaves them to its tests. Per-Category SMS on and off is `setCategory`'s `channels`, as for email and push.

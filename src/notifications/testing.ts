@@ -12,6 +12,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  type AckResult,
+  ack,
   type Category,
   type EmailInput,
   type Manifest,
@@ -38,7 +40,11 @@ import {
 } from './index.js';
 
 export { type PreferencesFixture, preferencesContract } from './preferences-contract.js';
-export { createFakePreferences, type FakePreferences } from './preferences-fake.js';
+export {
+  createFakePreferences,
+  type FakePreferences,
+  type FakeSmsConsent,
+} from './preferences-fake.js';
 
 export interface FakeNotifyOptions {
   /** The App on the binding, its `props.app`: `register` refuses a Manifest that names another. */
@@ -66,7 +72,9 @@ export interface FakePushSubscription {
  * the fake's App is `platform`, checks the day with `validateOperationalDay`,
  * and keeps the last one per org. `registerPush` checks with
  * `validateRegisterPush` and keeps one Push subscription per endpoint;
- * `unregisterPush` removes only the user's own, from the same App. It models no
+ * `unregisterPush` removes only the user's own, from the same App. `ack`
+ * Acknowledges a Notification the fake accepted from the same App, and changes
+ * nothing for any other id. It models no
  * Preferences, Directory or Policy: a valid Notification under a registered
  * Manifest is always `{ ok: true, id, channels: ['email'] }`, as for a user
  * reached by email alone, and no Category ever retires.
@@ -80,6 +88,8 @@ export interface FakeNotify extends Notify {
   readonly manifests: readonly Manifest[];
   /** Every Push subscription stored, from every App, in the order first registered. */
   readonly pushSubscriptions: readonly FakePushSubscription[];
+  /** The ids of the Notifications Acknowledged, each once, in the order first Acknowledged. */
+  readonly acknowledged: readonly string[];
   /** The Operational Day last set for an org, or `null` for none. */
   operationalDay(orgId: string): OperationalDay | null;
   /** Puts an address on the Suppression list: `sendEmail` to it, in any case, answers `suppressed`. */
@@ -104,6 +114,9 @@ interface FakeStore {
   notifications: NotifyInput[];
   operationalDays: Map<string, OperationalDay>;
   pushByEndpoint: Map<string, FakePushSubscription>;
+  /** The App each accepted Notification came from, by its id. */
+  sentBy: Map<string, string>;
+  acknowledged: Set<string>;
 }
 
 /** A fresh fake per test. */
@@ -117,19 +130,33 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       notifications: [],
       operationalDays: new Map(),
       pushByEndpoint: new Map(),
+      sentBy: new Map(),
+      acknowledged: new Set(),
     },
     options.app,
   );
 }
 
 function bindFake(store: FakeStore, app: string): FakeNotify {
-  const { byHash, suppressed, failing, emails, notifications, operationalDays, pushByEndpoint } =
-    store;
+  const {
+    byHash,
+    suppressed,
+    failing,
+    emails,
+    notifications,
+    operationalDays,
+    pushByEndpoint,
+    sentBy,
+    acknowledged,
+  } = store;
   const fake: FakeNotify = {
     emails,
     notifications,
     get manifests() {
       return [...byHash.values()].filter((m): m is Manifest => !('issues' in m));
+    },
+    get acknowledged() {
+      return [...acknowledged];
     },
     get pushSubscriptions() {
       return [...pushByEndpoint.values()].map((s) => structuredClone(s));
@@ -169,7 +196,9 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       const checked = validateNotifyInput(input, found);
       if (!checked.ok) return checked;
       notifications.push(checked.input);
-      return { ok: true, id: crypto.randomUUID(), channels: ['email'] };
+      const id = `ntf_${crypto.randomUUID()}`;
+      sentBy.set(id, app);
+      return { ok: true, id, channels: ['email'] };
     },
     async setOperationalDay(orgId, day): Promise<OperationalDayResult> {
       if (app !== OPERATIONAL_DAY_APP) return { ok: false, reason: 'forbidden' };
@@ -211,6 +240,11 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       });
       return { ok: true, id };
     },
+    async ack(id): Promise<AckResult> {
+      const checked = await ack({ ack: async () => ({ ok: true }) }, id);
+      if (checked.ok && sentBy.get(id) === app) acknowledged.add(id);
+      return checked;
+    },
     async unregisterPush(userId, endpoint): Promise<UnregisterPushResult> {
       const checked = validateUnregisterPush(userId, endpoint);
       if (!checked.ok) return checked;
@@ -242,6 +276,10 @@ export interface NotifyFixture {
   operationalDay(orgId: string): Promise<OperationalDay | null>;
   /** A user's Push subscriptions as the Worker stores them, from every App, in any order. */
   pushSubscriptions(userId: string): Promise<StoredPushSubscription[]>;
+  /** The id of a new Notification the Worker accepted from `app`, however the fixture makes one. */
+  notification(): Promise<string>;
+  /** Whether the Worker holds the Notification `id` as Acknowledged. */
+  acknowledged(id: string): Promise<boolean>;
 }
 
 /** One Push subscription as a `NotifyFixture` reads it back. */
@@ -253,8 +291,9 @@ export interface StoredPushSubscription {
 }
 
 /**
- * Registers a `describe` block that checks `sendEmail`, `register`, and the
- * answers of `notify` that don't depend on Preferences or Policy, against the
+ * Registers a `describe` block that checks `sendEmail`, `register`,
+ * `setOperationalDay`, Push subscriptions, `ack`, and the answers of `notify`
+ * that don't depend on Preferences or Policy, against the
  * fixture `setup` returns. `setup` runs before each test; the suite needs no
  * fresh store, so a `setup` may keep what earlier tests registered.
  */
@@ -519,6 +558,30 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
 
     it('answers invalid to a removal whose endpoint isn’t https', async () => {
       expect(await fixture.notify.unregisterPush(uniqueUser(), 'push')).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
+      });
+    });
+
+    it('acknowledges a Notification the App sent, and takes the same Acknowledgement twice', async () => {
+      const id = await fixture.notification();
+      expect(await fixture.acknowledged(id)).toBe(false);
+      expect(await fixture.notify.ack(id)).toEqual({ ok: true });
+      expect(await fixture.acknowledged(id)).toBe(true);
+      expect(await fixture.notify.ack(id)).toEqual({ ok: true });
+      expect(await fixture.acknowledged(id)).toBe(true);
+    });
+
+    it('leaves a Notification another App acknowledges, and takes an unknown id', async () => {
+      const id = await fixture.notification();
+      expect(await fixture.otherApp.ack(id)).toEqual({ ok: true });
+      expect(await fixture.acknowledged(id)).toBe(false);
+      expect(await fixture.notify.ack(`ntf_${crypto.randomUUID()}`)).toEqual({ ok: true });
+    });
+
+    it('answers invalid to an Acknowledgement without an id', async () => {
+      expect(await fixture.notify.ack('')).toEqual({
         ok: false,
         reason: 'invalid',
         issues: [expect.any(String)],

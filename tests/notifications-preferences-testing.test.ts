@@ -13,6 +13,7 @@ preferencesContract('createFakePreferences', async () => ({
   registerPush: async (userId, subscription, device) => {
     fake.addPushSubscription({ userId, app: 'platform', device, endpoint: subscription.endpoint });
   },
+  verificationCode: async (userId) => fake.verificationCode(userId),
 }));
 
 const manifest = (categories: Manifest['categories']): Manifest => ({
@@ -61,5 +62,32 @@ describe('createFakePreferences', () => {
     expect(() =>
       prefs.register(manifest({ 'Dispatch Alert': { ...alert, default: ['push'] } })),
     ).toThrow(/2 issues/);
+  });
+
+  it.each([
+    ['suppressSms', 'suppressed'],
+    ['failSmsTo', 'send_failed'],
+    ['rateLimit', 'rate_limited'],
+  ] as const)(
+    'answers addPhone for a number given to %s with %s, whatever its form',
+    async (helper, reason) => {
+      const prefs = createFakePreferences()[helper]('(515) 555-0123');
+      expect(await prefs.addPhone('usr_reyes', '+15155550123')).toEqual({ ok: false, reason });
+      expect((await prefs.getSettings('usr_reyes', [])).phone).toBeNull();
+    },
+  );
+
+  it('keeps the whole consent record auth passed, for the user’s number', async () => {
+    const prefs = createFakePreferences();
+    expect(prefs.smsConsent('usr_reyes')).toBeNull();
+    await prefs.addPhone('usr_reyes', '515-555-0123');
+    await prefs.confirmPhone('usr_reyes', prefs.verificationCode('usr_reyes')!);
+    const consent = { wordingVersion: 'v1', ip: '2001:db8::1', userAgent: 'Firefox' };
+    await prefs.giveSmsConsent('usr_reyes', consent);
+    expect(prefs.smsConsent('usr_reyes')).toEqual({
+      ...consent,
+      number: '+15155550123',
+      givenAt: expect.any(String),
+    });
   });
 });
