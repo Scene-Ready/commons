@@ -7,6 +7,7 @@
  * `docs/contracts/notifications.md`.
  */
 
+import type { AckRpc } from './ack.js';
 import { type Fields, isNonEmptyString, isObject, isOneLine, isParagraphs } from './fields.js';
 import type { NotifyRpc } from './notify.js';
 import type { OperationalDayRpc } from './operational-day.js';
@@ -56,11 +57,11 @@ export type SendResult =
 
 /**
  * The notifications Worker as an App sees it over its `NOTIFY` service binding.
- * Call `notify`, `register`, `setOperationalDay`, `registerPush` and
- * `unregisterPush` through this module's functions of the same names, and
- * `pushPublicKey` on the binding.
+ * Call `notify`, `register`, `setOperationalDay`, `registerPush`,
+ * `unregisterPush` and `ack` through this module's functions of the same
+ * names, and `pushPublicKey` on the binding.
  */
-export interface Notify extends NotifyRpc, OperationalDayRpc, PushRpc {
+export interface Notify extends NotifyRpc, OperationalDayRpc, PushRpc, AckRpc {
   /** Transactional email: verification, reset, invitations. No Preference stops it; Suppression does. */
   sendEmail(input: EmailInput): Promise<SendResult>;
 }
@@ -193,7 +194,9 @@ export function validateEmailInput(input: unknown): EmailValidation {
   return r.errors.length > 0 ? { ok: false, errors: r.errors } : { ok: true, input: email };
 }
 
+export * from './ack.js';
 export * from './notify.js';
 export * from './operational-day.js';
 export * from './preferences.js';
 export * from './push.js';
+export * from './sms.js';

@@ -7,6 +7,7 @@
 
 import { isTime, isTimeZone } from './fields.js';
 import {
+  type AddPhoneResult,
   type Category,
   type CategoryChoice,
   type CategoryOverride,
@@ -17,19 +18,27 @@ import {
   type DeliveryMode,
   type Manifest,
   type MuteTarget,
+  PHONE_CODE_PATTERN,
+  type PhoneSettings,
   type Preferences,
   type PreferencesResult,
   type RequirementSetting,
   type Settings,
+  type SmsConsentInput,
   type UserDefaults,
   validateManifest,
+  validatePhoneNumber,
+  validateSmsConsent,
 } from './index.js';
 
 /**
  * The `NOTIFY_PREFERENCES` binding, with no Worker behind it. It reaches
- * everyone by email, and by push those with a Push subscription; never by SMS,
- * as with a user who has stored no phone number. It refuses no caller: notifications refuses any but auth at the
- * binding, which a fake has none of.
+ * everyone by email, by push those with a Push subscription, and by SMS those
+ * with a verified number who consent to texts at it. It texts every code it
+ * can: read one with `verificationCode`, and pick the numbers it can't with
+ * `suppressSms`, `failSmsTo` and `rateLimit`. Codes never expire, and any
+ * number of tries may be made. It refuses no caller: notifications refuses any
+ * but auth at the binding, which a fake has none of.
  */
 export interface FakePreferences extends Preferences {
   /**
@@ -51,8 +60,26 @@ export interface FakePreferences extends Preferences {
     device: string;
     endpoint?: string;
   }): string;
+  /** The code last texted to the user's pending number, or `null` for none. */
+  verificationCode(userId: string): string | null;
+  /** The user's standing SMS consent as notifications records it, or `null` for none. */
+  smsConsent(userId: string): FakeSmsConsent | null;
+  /** Puts a number, in any form, on the Suppression list: `addPhone` with it answers `suppressed`. */
+  suppressSms(number: string): this;
+  /** Makes the SMS provider refuse texts to a number, in any form: `addPhone` with it answers `send_failed`. */
+  failSmsTo(number: string): this;
+  /** Makes `addPhone` with a number, in any form, answer `rate_limited`. */
+  rateLimit(number: string): this;
   /** Makes every call reject, as when notifications can't be reached. */
   down(): this;
+}
+
+/** An SMS consent record: what auth passed, the number it is for and when it was given. */
+export interface FakeSmsConsent extends SmsConsentInput {
+  /** E.164. */
+  number: string;
+  /** ISO 8601. */
+  givenAt: string;
 }
 
 /** A fresh fake per test, or one per test file: it keeps every user apart. */
@@ -61,6 +88,10 @@ export function createFakePreferences(): FakePreferences {
   const users = new Map<string, StoredUser>();
   const requirements = new Map<string, Set<string>>();
   const pushByEndpoint = new Map<string, StoredPush>();
+  const phones = new Map<string, StoredPhone>();
+  const suppressedSms = new Set<string>();
+  const failingSms = new Set<string>();
+  const limited = new Set<string>();
   let isDown = false;
   const pushOf = (userId: string) =>
     [...pushByEndpoint.values()].filter((p) => p.userId === userId);
@@ -99,6 +130,84 @@ export function createFakePreferences(): FakePreferences {
       isDown = true;
       return this;
     },
+    smsConsent(userId) {
+      const phone = phones.get(userId);
+      return phone?.consent ? { ...phone.consent, number: phone.number } : null;
+    },
+    verificationCode(userId) {
+      return phones.get(userId)?.code ?? null;
+    },
+    suppressSms(number) {
+      suppressedSms.add(e164(number));
+      return this;
+    },
+    failSmsTo(number) {
+      failingSms.add(e164(number));
+      return this;
+    },
+    rateLimit(number) {
+      limited.add(e164(number));
+      return this;
+    },
+    async addPhone(userId, number): Promise<AddPhoneResult> {
+      await reachable();
+      const issues = idIssues({ userId });
+      const checked = validatePhoneNumber(number);
+      if (!checked.ok) issues.push(...checked.issues);
+      if (issues.length || !checked.ok) return { ok: false, reason: 'invalid', issues };
+      const stored = phones.get(userId);
+      if (stored?.number === checked.number && stored.verified) return OK;
+      if (limited.has(checked.number)) return { ok: false, reason: 'rate_limited' };
+      if (suppressedSms.has(checked.number)) return { ok: false, reason: 'suppressed' };
+      if (failingSms.has(checked.number)) return { ok: false, reason: 'send_failed' };
+      phones.set(userId, {
+        number: checked.number,
+        verified: false,
+        code: String(Math.floor(Math.random() * 1e6)).padStart(6, '0'),
+        consent: null,
+      });
+      return OK;
+    },
+    async confirmPhone(userId, code) {
+      await reachable();
+      const issues = idIssues({ userId });
+      if (typeof code !== 'string' || !PHONE_CODE_PATTERN.test(code)) {
+        issues.push('code must be six digits');
+      }
+      if (issues.length) return { ok: false, reason: 'invalid', issues };
+      const stored = phones.get(userId);
+      if (!stored?.code) return { ok: false, reason: 'expired' };
+      if (stored.code !== code) return { ok: false, reason: 'wrong_code' };
+      stored.verified = true;
+      stored.code = null;
+      return OK;
+    },
+    async removePhone(userId) {
+      await reachable();
+      const issues = idIssues({ userId });
+      if (issues.length) return { ok: false, reason: 'invalid', issues };
+      phones.delete(userId);
+      return OK;
+    },
+    async giveSmsConsent(userId, consent) {
+      await reachable();
+      const issues = idIssues({ userId });
+      const checked = validateSmsConsent(consent);
+      if (!checked.ok) issues.push(...checked.issues);
+      if (issues.length || !checked.ok) return { ok: false, reason: 'invalid', issues };
+      const stored = phones.get(userId);
+      if (!stored?.verified) return { ok: false, reason: 'no_verified_phone' };
+      stored.consent ??= { ...checked.consent, givenAt: new Date().toISOString() };
+      return OK;
+    },
+    async withdrawSmsConsent(userId) {
+      await reachable();
+      const issues = idIssues({ userId });
+      if (issues.length) return { ok: false, reason: 'invalid', issues };
+      const stored = phones.get(userId);
+      if (stored) stored.consent = null;
+      return OK;
+    },
     async listPushSubscriptions(userId) {
       await reachable();
       return pushOf(userId).map(({ id, app, device, createdAt }) => ({
@@ -120,8 +229,11 @@ export function createFakePreferences(): FakePreferences {
     },
     async getSettings(userId, orgIds) {
       await reachable();
-      const channels: Channel[] = pushOf(userId).length ? ['email', 'push'] : ['email'];
-      return settingsOf(registry, user(userId), orgIds, requirements, channels);
+      const phone = phones.get(userId);
+      const channels: Channel[] = ['email'];
+      if (pushOf(userId).length) channels.push('push');
+      if (phone?.verified && phone.consent) channels.push('sms');
+      return settingsOf(registry, user(userId), orgIds, requirements, channels, phone);
     },
     async setDefaults(userId, patch) {
       await reachable();
@@ -195,6 +307,21 @@ interface StoredPush {
   createdAt: string;
 }
 
+interface StoredPhone {
+  /** E.164. */
+  number: string;
+  verified: boolean;
+  /** The code texted to it while it is pending. */
+  code: string | null;
+  consent: (SmsConsentInput & { givenAt: string }) | null;
+}
+
+/** A number in any form as E.164, or as given when it isn't a US one. */
+function e164(number: string): string {
+  const checked = validatePhoneNumber(number);
+  return checked.ok ? checked.number : number;
+}
+
 interface StoredUser {
   defaults: DefaultsPatch;
   overrides: Map<string, CategoryOverride>;
@@ -217,6 +344,7 @@ function settingsOf(
   orgIds: string[],
   requirements: Map<string, Set<string>>,
   reachable: Channel[],
+  phone: StoredPhone | undefined,
 ): Settings {
   const defaults = structuredClone({ ...DEFAULT_USER_DEFAULTS, ...stored.defaults });
   const apps = [...registry.values()].map((manifest) => ({
@@ -236,7 +364,17 @@ function settingsOf(
     }),
   }));
   const mutes = { apps: [...stored.mutedApps], orgs: [...stored.mutedOrgs] };
-  return { defaults, apps, mutes, reachable };
+  return { defaults, apps, mutes, reachable, phone: phoneSettings(phone) };
+}
+
+function phoneSettings(phone: StoredPhone | undefined): PhoneSettings | null {
+  if (!phone) return null;
+  const { consent } = phone;
+  return {
+    last4: phone.number.slice(-4),
+    verified: phone.verified,
+    consent: consent && { givenAt: consent.givenAt, wordingVersion: consent.wordingVersion },
+  };
 }
 
 function labelOf(id: string, { label, description }: Category) {
@@ -366,6 +504,6 @@ function idIssues(ids: Record<string, unknown>): string[] {
     .map(([name]) => `${name} must be a non-empty string`);
 }
 
-const OK: PreferencesResult = { ok: true };
+const OK = { ok: true } as const;
 const UNKNOWN_CATEGORY: PreferencesResult = { ok: false, reason: 'unknown_category' };
 const invalid = (issues: string[]): PreferencesResult => ({ ok: false, reason: 'invalid', issues });

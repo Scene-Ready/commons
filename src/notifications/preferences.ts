@@ -7,6 +7,7 @@
  */
 
 import type { Category, Channel, Invalid } from './notify.js';
+import type { SmsConsentInput } from './sms.js';
 
 /** How one Category reaches the user: now, in their Digest, or not at all. */
 export type DeliveryMode = 'immediate' | 'digest' | 'off';
@@ -88,8 +89,32 @@ export interface Settings {
   defaults: UserDefaults;
   apps: AppCategories<CategorySettings>[];
   mutes: { apps: string[]; orgs: string[] };
-  /** The Channels the user can be reached on. Email always; push while they have a Push subscription. */
+  /**
+   * The Channels the user can be reached on. Email always; push while they
+   * have a Push subscription; SMS while their phone number is verified and
+   * they consent to texts at it.
+   */
   reachable: Channel[];
+  /** The user's phone number, or `null` for none. */
+  phone: PhoneSettings | null;
+}
+
+/** A user's one phone number, as the settings screen shows it. Never the whole number. */
+export interface PhoneSettings {
+  /** The number's last 4 digits, such as `0123`. */
+  last4: string;
+  /** Confirmed with the code texted to it. */
+  verified: boolean;
+  /** The user's SMS consent for this number, or `null` while they haven't given it. */
+  consent: SmsConsentSettings | null;
+}
+
+/** A user's SMS consent, as the settings screen shows it. notifications keeps the whole record. */
+export interface SmsConsentSettings {
+  /** When the user gave it, ISO 8601. */
+  givenAt: string;
+  /** The consent wording the user agreed to, so the screen can ask again when it changes. */
+  wordingVersion: string;
 }
 
 /** One switch that stops every Notification from an App, or from an org. */
@@ -124,6 +149,35 @@ export interface PushSubscriptionListing {
 
 /** `removePushSubscription` answers this. Removal is idempotent. */
 export type RemovePushResult = { ok: true } | Invalid;
+
+/**
+ * `addPhone` answers this. `rate_limited`: too many codes for this user or
+ * number lately; `suppressed`: the number replied STOP; `send_failed`: the code
+ * couldn't be texted. Each leaves the stored number as it was.
+ */
+export type AddPhoneResult =
+  | { ok: true }
+  | Invalid
+  | { ok: false; reason: 'rate_limited' | 'suppressed' | 'send_failed' };
+
+/**
+ * `confirmPhone` answers this. `wrong_code`: try again. `expired`: no code is
+ * pending, it has expired or its tries are used up; add the number again for a
+ * new one.
+ */
+export type ConfirmPhoneResult =
+  | { ok: true }
+  | Invalid
+  | { ok: false; reason: 'wrong_code' | 'expired' };
+
+/** `removePhone` and `withdrawSmsConsent` answer this. Both are idempotent. */
+export type PhoneResult = { ok: true } | Invalid;
+
+/** `giveSmsConsent` answers this. `no_verified_phone`: consent needs a verified number. */
+export type GiveSmsConsentResult =
+  | { ok: true }
+  | Invalid
+  | { ok: false; reason: 'no_verified_phone' };
 
 /** The notifications Worker's `Preferences` entrypoint, as auth sees it over `NOTIFY_PREFERENCES`. */
 export interface Preferences {
@@ -160,4 +214,23 @@ export interface Preferences {
    * or no longer exists, is `{ ok: true }` and changes nothing.
    */
   removePushSubscription(userId: string, id: string): Promise<RemovePushResult>;
+  /**
+   * Stores `number` as the user's one phone number, unverified, and texts a
+   * code to it. Check it with `validatePhoneNumber` first. It replaces a
+   * different number at once, with that number's SMS consent. The number
+   * already stored and verified is `{ ok: true }`, and nothing is texted; the
+   * number pending gets a new code.
+   */
+  addPhone(userId: string, number: string): Promise<AddPhoneResult>;
+  /** Confirms the pending number with the code texted to it: six digits. */
+  confirmPhone(userId: string, code: string): Promise<ConfirmPhoneResult>;
+  /** Removes the user's number, and with it their SMS consent. */
+  removePhone(userId: string): Promise<PhoneResult>;
+  /**
+   * Records the user's consent to texts at their verified number. Only the
+   * user gives it, never an org. Giving it again while it stands changes nothing.
+   */
+  giveSmsConsent(userId: string, consent: SmsConsentInput): Promise<GiveSmsConsentResult>;
+  /** Withdraws it: a Preference, not a Suppression. Texts stop; the number stays. */
+  withdrawSmsConsent(userId: string): Promise<PhoneResult>;
 }

@@ -14,6 +14,7 @@ import type {
   PreferencesResult,
   PushSubscriptionJson,
   Settings,
+  SmsConsentInput,
 } from './index.js';
 
 /** The `Preferences` under test, and how to make a Manifest's Categories active in it. */
@@ -26,13 +27,19 @@ export interface PreferencesFixture {
   app: string;
   /** Stores a Push subscription for `userId` and `app`, as `NOTIFY.registerPush` does. */
   registerPush(userId: string, subscription: PushSubscriptionJson, device: string): Promise<void>;
+  /**
+   * The code last texted to `userId`'s pending number, or `null` for none. Every
+   * number the suite adds is one the fixture's SMS sender takes.
+   */
+  verificationCode(userId: string): Promise<string | null>;
 }
 
 /**
  * Registers a `describe` block that checks every `Preferences` method against
  * the fixture `setup` returns: a new user's settings, Category overrides,
- * Mutes, Requirements, defaults, Push subscriptions, and the `invalid` and `unknown_category`
- * answers. `setup` runs before each test; the suite needs no fresh store: it
+ * Mutes, Requirements, defaults, Push subscriptions, the phone number and SMS
+ * consent, and the `invalid` and `unknown_category` answers. It leaves the
+ * Worker's own limits, code expiry and rate limits, to the Worker's tests. `setup` runs before each test; the suite needs no fresh store: it
  * uses new user and org ids in every test, and reads only its own App.
  */
 export function preferencesContract(name: string, setup: () => Promise<PreferencesFixture>): void {
@@ -58,6 +65,15 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       return new Map((app?.categories ?? []).map((c) => [c.id, c]));
     }
 
+    /** Adds a new number for `userId`, confirms it with its code, and answers it as E.164. */
+    async function verifiedPhone(): Promise<string> {
+      const number = uniquePhone();
+      expect(await prefs.addPhone(userId, number)).toEqual(OK);
+      const code = await fixture.verificationCode(userId);
+      expect(await prefs.confirmPhone(userId, code ?? '')).toEqual(OK);
+      return number;
+    }
+
     it('gives a new user the documented defaults, reachable by email', async () => {
       const settings: Settings = await prefs.getSettings(userId, []);
       expect(settings.defaults).toEqual({
@@ -68,6 +84,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       });
       expect(settings.reachable).toEqual(['email']);
       expect(settings.mutes).toEqual({ apps: [], orgs: [] });
+      expect(settings.phone).toBeNull();
     });
 
     it('lists the App’s active Categories, clamped to what the user can be reached on', async () => {
@@ -236,6 +253,132 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       expect(await prefs.listPushSubscriptions(userId)).toHaveLength(1);
     });
 
+    it('stores a number unverified, shows its last 4 digits, and keeps SMS unreachable', async () => {
+      const number = uniquePhone();
+      expect(await prefs.addPhone(userId, number)).toEqual(OK);
+      const settings = await prefs.getSettings(userId, []);
+      expect(settings.phone).toEqual({ last4: number.slice(-4), verified: false, consent: null });
+      expect(settings.reachable).toEqual(['email']);
+      expect(await fixture.verificationCode(userId)).toMatch(/^\d{6}$/);
+    });
+
+    it('verifies the number with the code texted to it, and not with another', async () => {
+      await prefs.addPhone(userId, uniquePhone());
+      const code = (await fixture.verificationCode(userId))!;
+      expect(await prefs.confirmPhone(userId, otherCode(code))).toEqual({
+        ok: false,
+        reason: 'wrong_code',
+      });
+      expect((await prefs.getSettings(userId, [])).phone?.verified).toBe(false);
+      expect(await prefs.confirmPhone(userId, code)).toEqual(OK);
+      expect((await prefs.getSettings(userId, [])).phone?.verified).toBe(true);
+    });
+
+    it('answers expired to a code when none is pending', async () => {
+      expect(await prefs.confirmPhone(userId, '123456')).toEqual({ ok: false, reason: 'expired' });
+      await verifiedPhone();
+      const used = (await fixture.verificationCode(userId)) ?? '123456';
+      expect(await prefs.confirmPhone(userId, used)).toEqual({ ok: false, reason: 'expired' });
+    });
+
+    it('takes the verified number again without texting a new code', async () => {
+      const number = await verifiedPhone();
+      expect(await prefs.addPhone(userId, number)).toEqual(OK);
+      expect((await prefs.getSettings(userId, [])).phone?.verified).toBe(true);
+      expect(await fixture.verificationCode(userId)).toBeNull();
+    });
+
+    it.each([
+      ['a number that isn’t a US one', '+44 20 7946 0958'],
+      ['no number', ''],
+    ])('answers invalid to %s, and stores nothing', async (_, number) => {
+      expect(await prefs.addPhone(userId, number)).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
+      });
+      expect((await prefs.getSettings(userId, [])).phone).toBeNull();
+    });
+
+    it('records consent for the verified number, and makes SMS reachable for Categories that allow it', async () => {
+      await verifiedPhone();
+      expect(await prefs.giveSmsConsent(userId, consent)).toEqual(OK);
+      const settings = await prefs.getSettings(userId, []);
+      expect(settings.phone?.consent).toEqual({
+        givenAt: expect.stringMatching(ISO_INSTANT),
+        wordingVersion: consent.wordingVersion,
+      });
+      expect(settings.reachable).toEqual(['email', 'sms']);
+      expect((await categories()).get(reminder)?.channels).toEqual(['email', 'sms']);
+      expect((await categories()).get(page)?.channels).toEqual(['email']);
+    });
+
+    it('keeps the first consent when it is given again', async () => {
+      await verifiedPhone();
+      await prefs.giveSmsConsent(userId, consent);
+      const first = (await prefs.getSettings(userId, [])).phone?.consent;
+      const later = { ...consent, wordingVersion: 'later' };
+      expect(await prefs.giveSmsConsent(userId, later)).toEqual(OK);
+      expect((await prefs.getSettings(userId, [])).phone?.consent).toEqual(first);
+    });
+
+    it('answers no_verified_phone to consent without a verified number', async () => {
+      const refused = { ok: false, reason: 'no_verified_phone' };
+      expect(await prefs.giveSmsConsent(userId, consent)).toEqual(refused);
+      await prefs.addPhone(userId, uniquePhone());
+      expect(await prefs.giveSmsConsent(userId, consent)).toEqual(refused);
+      expect((await prefs.getSettings(userId, [])).phone?.consent).toBeNull();
+    });
+
+    it('answers invalid to consent that breaks the rules, naming every issue', async () => {
+      await verifiedPhone();
+      const bad = { wordingVersion: '', ip: 'localhost', userAgent: consent.userAgent };
+      expect(await prefs.giveSmsConsent(userId, bad)).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String), expect.any(String)],
+      });
+    });
+
+    it('withdraws consent, keeping the number, and takes the same withdrawal twice', async () => {
+      await verifiedPhone();
+      await prefs.giveSmsConsent(userId, consent);
+      expect(await prefs.withdrawSmsConsent(userId)).toEqual(OK);
+      const settings = await prefs.getSettings(userId, []);
+      expect(settings.phone).toMatchObject({ verified: true, consent: null });
+      expect(settings.reachable).toEqual(['email']);
+      expect(await prefs.withdrawSmsConsent(userId)).toEqual(OK);
+    });
+
+    it('removes the number with its consent, and takes the same removal twice', async () => {
+      await verifiedPhone();
+      await prefs.giveSmsConsent(userId, consent);
+      expect(await prefs.removePhone(userId)).toEqual(OK);
+      const settings = await prefs.getSettings(userId, []);
+      expect(settings.phone).toBeNull();
+      expect(settings.reachable).toEqual(['email']);
+      expect(await prefs.removePhone(userId)).toEqual(OK);
+    });
+
+    it('replaces a verified number with a new one at once, unverified and without consent', async () => {
+      await verifiedPhone();
+      await prefs.giveSmsConsent(userId, consent);
+      const number = uniquePhone();
+      expect(await prefs.addPhone(userId, number)).toEqual(OK);
+      const settings = await prefs.getSettings(userId, []);
+      expect(settings.phone).toEqual({ last4: number.slice(-4), verified: false, consent: null });
+      expect(settings.reachable).toEqual(['email']);
+    });
+
+    it('answers invalid to a code that isn’t six digits', async () => {
+      await prefs.addPhone(userId, uniquePhone());
+      expect(await prefs.confirmPhone(userId, '12ab56')).toEqual({
+        ok: false,
+        reason: 'invalid',
+        issues: [expect.any(String)],
+      });
+    });
+
     it('answers invalid to a removal without an id', async () => {
       expect(await prefs.removePushSubscription(userId, '')).toEqual({
         ok: false,
@@ -247,6 +390,23 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
 }
 
 const OK: PreferencesResult = { ok: true };
+
+/** What auth passes when the user ticks the box. */
+const consent: SmsConsentInput = {
+  wordingVersion: '2026-12-13',
+  ip: '203.0.113.7',
+  userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+};
+
+/** A US number no earlier test has used, as E.164. */
+function uniquePhone(): string {
+  return `+1515${2 + Math.floor(Math.random() * 8)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+}
+
+/** Six digits that aren't `code`. */
+function otherCode(code: string): string {
+  return String((Number(code) + 1) % 1e6).padStart(6, '0');
+}
 const UNKNOWN: PreferencesResult = { ok: false, reason: 'unknown_category' };
 
 /** An ISO 8601 instant with an offset, such as `2026-12-12T17:30:00.000Z`. */
