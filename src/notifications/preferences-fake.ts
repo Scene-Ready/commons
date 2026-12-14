@@ -313,7 +313,7 @@ interface StoredPhone {
   verified: boolean;
   /** The code texted to it while it is pending. */
   code: string | null;
-  consent: (SmsConsentInput & { givenAt: string }) | null;
+  consent: Omit<FakeSmsConsent, 'number'> | null;
 }
 
 /** A number in any form as E.164, or as given when it isn't a US one. */

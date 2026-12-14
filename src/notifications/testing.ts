@@ -13,6 +13,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   type AckResult,
+  ack,
   type Category,
   type EmailInput,
   type Manifest,
@@ -72,8 +73,8 @@ export interface FakePushSubscription {
  * and keeps the last one per org. `registerPush` checks with
  * `validateRegisterPush` and keeps one Push subscription per endpoint;
  * `unregisterPush` removes only the user's own, from the same App. `ack`
- * Acknowledges a Notification the fake accepted from the same App, and
- * changes nothing for any other id. It models no
+ * Acknowledges a Notification the fake accepted from the same App, and changes
+ * nothing for any other id. It models no
  * Preferences, Directory or Policy: a valid Notification under a registered
  * Manifest is always `{ ok: true, id, channels: ['email'] }`, as for a user
  * reached by email alone, and no Category ever retires.
@@ -240,11 +241,9 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       return { ok: true, id };
     },
     async ack(id): Promise<AckResult> {
-      if (typeof id !== 'string' || id.trim() === '') {
-        return { ok: false, reason: 'invalid', issues: ['id must be a non-empty string'] };
-      }
-      if (sentBy.get(id) === app) acknowledged.add(id);
-      return { ok: true };
+      const checked = await ack({ ack: async () => ({ ok: true }) }, id);
+      if (checked.ok && sentBy.get(id) === app) acknowledged.add(id);
+      return checked;
     },
     async unregisterPush(userId, endpoint): Promise<UnregisterPushResult> {
       const checked = validateUnregisterPush(userId, endpoint);

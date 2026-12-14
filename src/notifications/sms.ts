@@ -71,32 +71,30 @@ export function validateSmsConsent(input: unknown): SmsConsentValidation {
     return { ok: false, reason: 'invalid', issues: ['consent must be an object'] };
   }
   const { wordingVersion, ip, userAgent } = input;
+  const wordingOk =
+    isNonEmptyString(wordingVersion) &&
+    wordingVersion.length <= SMS_WORDING_VERSION_MAX &&
+    isOneLine(wordingVersion);
+  const ipOk = isIpAddress(ip);
+  const userAgentOk = isNonEmptyString(userAgent) && isOneLine(userAgent);
+  if (wordingOk && ipOk && userAgentOk) {
+    return {
+      ok: true,
+      consent: { wordingVersion, ip, userAgent: userAgent.slice(0, SMS_USER_AGENT_MAX) },
+    };
+  }
   const issues: string[] = [];
-  if (
-    !isNonEmptyString(wordingVersion) ||
-    wordingVersion.length > SMS_WORDING_VERSION_MAX ||
-    !isOneLine(wordingVersion)
-  ) {
+  if (!wordingOk) {
     issues.push(`wordingVersion must be one line of 1 to ${SMS_WORDING_VERSION_MAX} characters`);
   }
-  if (!isIpAddress(ip)) issues.push('ip must be an IPv4 or IPv6 address');
-  if (!isNonEmptyString(userAgent) || !isOneLine(userAgent)) {
-    issues.push('userAgent must be one non-empty line');
-  }
-  if (issues.length > 0) return { ok: false, reason: 'invalid', issues };
-  return {
-    ok: true,
-    consent: {
-      wordingVersion: wordingVersion as string,
-      ip: ip as string,
-      userAgent: (userAgent as string).slice(0, SMS_USER_AGENT_MAX),
-    },
-  };
+  if (!ipOk) issues.push('ip must be an IPv4 or IPv6 address');
+  if (!userAgentOk) issues.push('userAgent must be one non-empty line');
+  return { ok: false, reason: 'invalid', issues };
 }
 
 const IPV4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
-function isIpAddress(value: unknown): boolean {
+function isIpAddress(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   if (IPV4.test(value)) return true;
   if (!/^[\da-fA-F:.]+$/.test(value) || !value.includes(':')) return false;

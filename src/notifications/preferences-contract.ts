@@ -39,8 +39,9 @@ export interface PreferencesFixture {
  * the fixture `setup` returns: a new user's settings, Category overrides,
  * Mutes, Requirements, defaults, Push subscriptions, the phone number and SMS
  * consent, and the `invalid` and `unknown_category` answers. It leaves the
- * Worker's own limits, code expiry and rate limits, to the Worker's tests. `setup` runs before each test; the suite needs no fresh store: it
- * uses new user and org ids in every test, and reads only its own App.
+ * Worker's own limits, code expiry and rate limits, to the Worker's tests.
+ * `setup` runs before each test; the suite needs no fresh store: it uses new
+ * user and org ids and phone numbers in every test, and reads only its own App.
  */
 export function preferencesContract(name: string, setup: () => Promise<PreferencesFixture>): void {
   describe(`${name} keeps the Preferences contract`, () => {
@@ -69,9 +70,15 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
     async function verifiedPhone(): Promise<string> {
       const number = uniquePhone();
       expect(await prefs.addPhone(userId, number)).toEqual(OK);
-      const code = await fixture.verificationCode(userId);
-      expect(await prefs.confirmPhone(userId, code ?? '')).toEqual(OK);
+      expect(await prefs.confirmPhone(userId, await codeFor(userId))).toEqual(OK);
       return number;
+    }
+
+    /** The code texted to `userId`'s pending number; fails the test when none was. */
+    async function codeFor(id: string): Promise<string> {
+      const code = await fixture.verificationCode(id);
+      if (code === null) throw new Error('no verification code was texted');
+      return code;
     }
 
     it('gives a new user the documented defaults, reachable by email', async () => {
@@ -264,7 +271,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
 
     it('verifies the number with the code texted to it, and not with another', async () => {
       await prefs.addPhone(userId, uniquePhone());
-      const code = (await fixture.verificationCode(userId))!;
+      const code = await codeFor(userId);
       expect(await prefs.confirmPhone(userId, otherCode(code))).toEqual({
         ok: false,
         reason: 'wrong_code',
@@ -274,11 +281,21 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       expect((await prefs.getSettings(userId, [])).phone?.verified).toBe(true);
     });
 
-    it('answers expired to a code when none is pending', async () => {
+    it('answers expired to a code when none is pending, a used one included', async () => {
       expect(await prefs.confirmPhone(userId, '123456')).toEqual({ ok: false, reason: 'expired' });
+      await prefs.addPhone(userId, uniquePhone());
+      const code = await codeFor(userId);
+      expect(await prefs.confirmPhone(userId, code)).toEqual(OK);
+      expect(await prefs.confirmPhone(userId, code)).toEqual({ ok: false, reason: 'expired' });
+    });
+
+    it('turns SMS on and off for a Category once the user can be texted', async () => {
       await verifiedPhone();
-      const used = (await fixture.verificationCode(userId)) ?? '123456';
-      expect(await prefs.confirmPhone(userId, used)).toEqual({ ok: false, reason: 'expired' });
+      await prefs.giveSmsConsent(userId, consent);
+      expect(await prefs.setCategory(userId, reminder, { channels: ['email', 'sms'] })).toEqual(OK);
+      expect((await categories()).get(reminder)?.effective.channels).toEqual(['email', 'sms']);
+      expect(await prefs.setCategory(userId, reminder, { channels: ['email'] })).toEqual(OK);
+      expect((await categories()).get(reminder)?.effective.channels).toEqual(['email']);
     });
 
     it('takes the verified number again without texting a new code', async () => {
@@ -370,9 +387,13 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
       expect(settings.reachable).toEqual(['email']);
     });
 
-    it('answers invalid to a code that isn’t six digits', async () => {
+    it.each([
+      ['letters', '12ab56'],
+      ['five digits', '12345'],
+      ['seven digits', '1234567'],
+    ])('answers invalid to a code of %s', async (_, code) => {
       await prefs.addPhone(userId, uniquePhone());
-      expect(await prefs.confirmPhone(userId, '12ab56')).toEqual({
+      expect(await prefs.confirmPhone(userId, code)).toEqual({
         ok: false,
         reason: 'invalid',
         issues: [expect.any(String)],
@@ -390,6 +411,7 @@ export function preferencesContract(name: string, setup: () => Promise<Preferenc
 }
 
 const OK: PreferencesResult = { ok: true };
+const UNKNOWN: PreferencesResult = { ok: false, reason: 'unknown_category' };
 
 /** What auth passes when the user ticks the box. */
 const consent: SmsConsentInput = {
@@ -398,16 +420,19 @@ const consent: SmsConsentInput = {
   userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
 };
 
-/** A US number no earlier test has used, as E.164. */
+/**
+ * A US number no earlier test has used, as E.164: random, like the user ids,
+ * since a Worker's store and its per-number rate limits outlive a run.
+ */
 function uniquePhone(): string {
-  return `+1515${2 + Math.floor(Math.random() * 8)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+  const [exchange, line] = crypto.getRandomValues(new Uint32Array(2));
+  return `+1515${2 + (exchange! % 8)}${String(line! % 1e6).padStart(6, '0')}`;
 }
 
 /** Six digits that aren't `code`. */
 function otherCode(code: string): string {
   return String((Number(code) + 1) % 1e6).padStart(6, '0');
 }
-const UNKNOWN: PreferencesResult = { ok: false, reason: 'unknown_category' };
 
 /** An ISO 8601 instant with an offset, such as `2026-12-12T17:30:00.000Z`. */
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;

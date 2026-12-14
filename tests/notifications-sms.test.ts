@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SMS_USER_AGENT_MAX,
+  SMS_WORDING_VERSION_MAX,
   validatePhoneNumber,
   validateSmsConsent,
 } from '../src/notifications/index.js';
@@ -51,14 +52,23 @@ describe('validateSmsConsent', () => {
     expect(validateSmsConsent(v6)).toEqual({ ok: true, consent: v6 });
   });
 
-  it('cuts a long user agent to its limit rather than refuse the consent', () => {
-    const long = { ...consent, userAgent: 'a'.repeat(SMS_USER_AGENT_MAX + 50) };
+  it('takes a wording version at its limit', () => {
+    const atMax = { ...consent, wordingVersion: 'v'.repeat(SMS_WORDING_VERSION_MAX) };
+    expect(validateSmsConsent(atMax)).toEqual({ ok: true, consent: atMax });
+  });
+
+  it('cuts a user agent one past its limit rather than refuse the consent', () => {
+    const long = { ...consent, userAgent: 'a'.repeat(SMS_USER_AGENT_MAX + 1) };
     const result = validateSmsConsent(long);
     expect(result.ok && result.consent.userAgent).toBe('a'.repeat(SMS_USER_AGENT_MAX));
   });
 
   it.each([
     ['no wording version', { wordingVersion: '' }],
+    [
+      'a wording version past its limit',
+      { wordingVersion: 'v'.repeat(SMS_WORDING_VERSION_MAX + 1) },
+    ],
     ['a wording version of two lines', { wordingVersion: 'v1\nv2' }],
     ['an IP address that isn’t one', { ip: 'localhost' }],
     ['an IPv4 address out of range', { ip: '203.0.113.300' }],
