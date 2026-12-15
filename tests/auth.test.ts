@@ -6,6 +6,7 @@ import type {
   DirectoryUser,
   FeedbackDirectory,
   NotificationsDirectory,
+  OrgAdmins,
   OrgMember,
   OrgSummary,
 } from '../src/auth/index.js';
@@ -13,7 +14,7 @@ import type {
 // Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
 
 describe('auth', () => {
-  it('types an object with contact, isMember and orgNames as notifications’ Directory', () => {
+  it('types an object with contact, isMember, orgNames and orgAdmins as notifications’ Directory', () => {
     const contacts: Record<string, Contact> = {
       usr_1: { email: 'chief@boonefire.org', emailVerified: true, active: true },
     };
@@ -22,12 +23,15 @@ describe('auth', () => {
       isMember: async (_userId: string, organizationId: string) => organizationId === 'org_boone',
       orgNames: async (organizationIds: string[]): Promise<Record<string, string>> =>
         organizationIds.includes('org_boone') ? { org_boone: 'Boone Fire' } : {},
+      orgAdmins: async (organizationId: string): Promise<OrgAdmins | null> =>
+        organizationId === 'org_boone' ? { memberCount: 2, adminUserIds: ['usr_1'] } : null,
     };
     expectTypeOf(directory).toExtend<NotificationsDirectory>();
     expectTypeOf(directory).not.toExtend<Directory>();
     expectTypeOf<Directory['contact']>().returns.resolves.toEqualTypeOf<Contact | null>();
     expectTypeOf<Directory['isMember']>().returns.resolves.toEqualTypeOf<boolean>();
     expectTypeOf<Directory['orgNames']>().returns.resolves.toEqualTypeOf<Record<string, string>>();
+    expectTypeOf<Directory['orgAdmins']>().returns.resolves.toEqualTypeOf<OrgAdmins | null>();
   });
 
   it('types an object with searchOrgs, orgMembers, orgTier, userByEmail and existing as feedback’s Directory', () => {

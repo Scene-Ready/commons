@@ -23,7 +23,7 @@ import {
 /** The users and orgs a `Directory` under test must hold, however it was seeded. */
 export interface DirectoryFixture {
   directory: NotificationsDirectory;
-  /** Verified, not banned, and a member of `orgId`. */
+  /** Verified, not banned, and a plain member of `orgId`: neither owner nor admin. */
   member: { userId: string; contact: Contact };
   /** Exists with an unverified email, not banned. */
   unverifiedUserId: string;
@@ -32,13 +32,19 @@ export interface DirectoryFixture {
   /** auth knows no such user. */
   unknownUserId: string;
   orgId: string;
+  /** How many members `orgId` has, `member`, `ownerUserId` and `adminUserId` among them. */
+  orgMemberCount: number;
+  /** An owner of `orgId`. */
+  ownerUserId: string;
+  /** An admin of `orgId`. */
+  adminUserId: string;
   /** An org `member` doesn't belong to. */
   otherOrgId: string;
   /** `orgId`'s name. */
   orgName: string;
   /** `otherOrgId`'s name. */
   otherOrgName: string;
-  /** A Personal org, named "Personal" like every one. */
+  /** A Personal org, named "Personal" like every one, with its one member. */
   personalOrgId: string;
   /** auth knows no such org. */
   unknownOrgId: string;
@@ -46,7 +52,8 @@ export interface DirectoryFixture {
 
 /**
  * Registers a `describe` block that checks `notifications`' methods,
- * `contact()`, `isMember()` and `orgNames()`, against the fixture `setup` returns. `setup` runs before each test.
+ * `contact()`, `isMember()`, `orgNames()` and `orgAdmins()`, against the
+ * fixture `setup` returns. `setup` runs before each test.
  */
 export function directoryContract(name: string, setup: () => Promise<DirectoryFixture>): void {
   describe(`${name} keeps the Directory contract`, () => {
@@ -125,6 +132,29 @@ export function directoryContract(name: string, setup: () => Promise<DirectoryFi
           fixture.directory.orgNames(padTo(ORG_NAMES_LIMIT + 1, [], fixture.unknownOrgId)),
         ),
       ).toBe('rejected');
+    });
+
+    it('counts an org’s members', async () => {
+      expect((await fixture.directory.orgAdmins(fixture.orgId))?.memberCount).toBe(
+        fixture.orgMemberCount,
+      );
+    });
+
+    it('lists an org’s owners and admins, and not its plain members', async () => {
+      const adminUserIds = (await fixture.directory.orgAdmins(fixture.orgId))?.adminUserIds;
+      expect(adminUserIds).toEqual(
+        expect.arrayContaining([fixture.ownerUserId, fixture.adminUserId]),
+      );
+      expect(adminUserIds).not.toContain(fixture.member.userId);
+      expect(new Set(adminUserIds).size).toBe(adminUserIds?.length);
+    });
+
+    it('counts a Personal org’s one member', async () => {
+      expect((await fixture.directory.orgAdmins(fixture.personalOrgId))?.memberCount).toBe(1);
+    });
+
+    it('answers null for an org it doesn’t know', async () => {
+      expect(await fixture.directory.orgAdmins(fixture.unknownOrgId)).toBeNull();
     });
   });
 }

@@ -117,7 +117,7 @@ There's no `data` field and no display type: an App keeps those in its own inbox
 
 `{ ok: true, id, channels }`, or `{ ok: false, reason }` with no `id`. `invalid` carries `issues: string[]`. A thrown RPC error is rethrown, never turned into a reason.
 
-`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it, `sms` when the text was handed to the SMS provider. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, and otherwise `send_failed`.
+`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it, `sms` when the text was handed to the SMS provider. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, `capped` when only a text was due and the cap refused it, and otherwise `send_failed`.
 
 The reasons, in the order Policy checks them:
 
@@ -132,9 +132,10 @@ The reasons, in the order Policy checks them:
 | `no_contact_point` | The user's email is unverified, or they are banned (other than a 2FA lockout). Apps can't tell which.    |
 | `unavailable`      | notifications has no cached Contact point and auth is unreachable. Nothing was sent; the App may retry.  |
 | `suppressed`       | The Contact point is suppressed: a hard bounce, a complaint about Transactional email, or a STOP reply.  |
+| `capped`           | The org is past its SMS fair-use cap this month (notifications ADR 0009), so the text wasn't sent.       |
 | `send_failed`      | The email or SMS provider refused the send, or no device's push service accepted the push. Only that.    |
 
-The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null`, `isMember(userId, organizationId)` → `boolean`, and `orgNames(organizationIds)` → the names of the orgs auth knows, by id, which title a Digest's sections. A Contact point is verified and active.
+The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null`, `isMember(userId, organizationId)` → `boolean`, `orgNames(organizationIds)` → the names of the orgs auth knows, by id, which title a Digest's sections, and `orgAdmins(organizationId)` → `{ memberCount, adminUserIds } | null`, an org's member count and its owners' and admins' user ids, for the SMS fair-use cap and its notice. A Contact point is verified and active.
 
 ## How the email renders
 
