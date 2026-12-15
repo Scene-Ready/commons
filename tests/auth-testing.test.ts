@@ -45,7 +45,7 @@ const directory: NotificationsDirectory = {
     return {
       memberCount: Object.keys(members).length,
       adminUserIds: Object.keys(members).filter((userId) =>
-        members[userId]?.split(',').some((role) => role === 'owner' || role === 'admin'),
+        members[userId]?.split(',').some((role) => ['owner', 'admin'].includes(role.trim())),
       ),
     };
   },
