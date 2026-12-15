@@ -17,7 +17,11 @@ const contacts: Record<string, Contact> = {
   usr_new: { email: 'new@boonefire.org', emailVerified: false, active: true },
   usr_banned: { email: 'banned@boonefire.org', emailVerified: true, active: false },
 };
-const memberships = new Set(['usr_reyes org_boone']);
+const roles: Record<string, Record<string, string>> = {
+  org_boone: { usr_reyes: 'member', usr_mason: 'owner', usr_okafor: 'member,admin' },
+  org_story: {},
+  org_personal_reyes: { usr_reyes: 'owner' },
+};
 const orgNamesById: Record<string, string> = {
   org_boone: 'Boone Fire',
   org_story: 'Story County Rescue',
@@ -26,7 +30,7 @@ const orgNamesById: Record<string, string> = {
 
 const directory: NotificationsDirectory = {
   contact: async (userId) => contacts[userId] ?? null,
-  isMember: async (userId, organizationId) => memberships.has(`${userId} ${organizationId}`),
+  isMember: async (userId, organizationId) => userId in (roles[organizationId] ?? {}),
   orgNames: async (organizationIds) => {
     if (organizationIds.length > ORG_NAMES_LIMIT) {
       throw new RangeError(`orgNames takes at most ${ORG_NAMES_LIMIT} ids`);
@@ -34,6 +38,16 @@ const directory: NotificationsDirectory = {
     return Object.fromEntries(
       organizationIds.filter((id) => id in orgNamesById).map((id) => [id, orgNamesById[id]]),
     );
+  },
+  orgAdmins: async (organizationId) => {
+    const members = roles[organizationId];
+    if (!members) return null;
+    return {
+      memberCount: Object.keys(members).length,
+      adminUserIds: Object.keys(members).filter((userId) =>
+        members[userId]?.split(',').some((role) => role === 'owner' || role === 'admin'),
+      ),
+    };
   },
 };
 
@@ -44,6 +58,9 @@ directoryContract('An in-memory Directory', async () => ({
   bannedUserId: 'usr_banned',
   unknownUserId: 'usr_ghost',
   orgId: 'org_boone',
+  orgMemberCount: 3,
+  ownerUserId: 'usr_mason',
+  adminUserId: 'usr_okafor',
   otherOrgId: 'org_story',
   orgName: 'Boone Fire',
   otherOrgName: 'Story County Rescue',

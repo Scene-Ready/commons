@@ -2,9 +2,9 @@
  * auth's `Directory` entrypoint as a caller sees it over a service binding.
  * Types only: nothing here calls auth. auth reads the caller from `props.app`
  * on the binding and allows each method to its own Apps (auth ADR 0010):
- * `notifications` may call `contact`, `isMember` and `orgNames`; `feedback` may call
- * `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and `existing`. Any
- * other call is refused.
+ * `notifications` may call `contact`, `isMember`, `orgNames` and `orgAdmins`;
+ * `feedback` may call `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and
+ * `existing`. Any other call is refused.
  */
 
 /** What auth knows about reaching a user by email. */
@@ -62,6 +62,18 @@ export interface DirectoryIds {
 /** The most ids of each kind one `existing` call takes. */
 export const EXISTING_IDS_LIMIT = 500;
 
+/** An Organization's size and who runs it, as `orgAdmins` answers: no names or emails. */
+export interface OrgAdmins {
+  /** Every member, whatever their role. A Personal org has one. */
+  memberCount: number;
+  /**
+   * The members whose role holds `owner` or `admin`, alone or among others
+   * joined by commas, each once, in no set order. Their emails come from
+   * `contact()`.
+   */
+  adminUserIds: string[];
+}
+
 /** The most Organization ids one `orgNames` call takes. */
 export const ORG_NAMES_LIMIT = 100;
 
@@ -78,6 +90,11 @@ export interface NotificationsDirectory {
    * reading nothing, with more than `ORG_NAMES_LIMIT` ids.
    */
   orgNames(organizationIds: string[]): Promise<Record<string, string>>;
+  /**
+   * The Organization's member count and its owners and admins, such as for
+   * the SMS fair-use cap and its notice. `null` when auth knows no such org.
+   */
+  orgAdmins(organizationId: string): Promise<OrgAdmins | null>;
 }
 
 /** The methods `feedback` may call. */

@@ -61,6 +61,7 @@ export const NOTIFY_REASONS = [
   'no_contact_point',
   'unavailable',
   'suppressed',
+  'capped',
   'send_failed',
 ] as const;
 export type NotifyReason = (typeof NOTIFY_REASONS)[number];
