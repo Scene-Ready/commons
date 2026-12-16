@@ -203,7 +203,7 @@ notifications deletes a subscription when the push service answers that it is go
 
 ## Acknowledgement
 
-An App tells notifications that the user saw a Notification, when they tap its push or open it in the App. That Acknowledges it, and stops its Escalation: a `high` Notification whose push isn't Acknowledged in time goes by SMS (notifications#88).
+An App tells notifications that the user saw a Notification, when they tap its push or open it in the App. That Acknowledges it, and stops its Escalation: a `high` Notification whose push isn't Acknowledged in time goes by SMS (notifications#88). A Notification still held for the user's Digest or until their quiet hours end (`notify()` answered `channels: []`) is dropped: it never goes out (notifications ADR 0005). Acknowledge only what the user saw, so don't Acknowledge a held Notification just because the user opened the App.
 
 ```ts
 await ack(env.NOTIFY, id);

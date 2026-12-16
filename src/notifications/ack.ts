@@ -1,7 +1,8 @@
 /**
  * Acknowledgement on the `NOTIFY` binding: an App tells notifications that the
  * user saw a Notification, as when they tap its push or open it in the App,
- * which stops its Escalation to SMS. The contract is the Acknowledgement
+ * which stops its Escalation to SMS and drops it from the user's Digest or
+ * quiet-hours email if it is still held. The contract is the Acknowledgement
  * section of `docs/contracts/notifications.md`.
  */
 
@@ -14,7 +15,7 @@ export type AckResult = { ok: true } | Invalid;
 export interface AckRpc {
   /**
    * Marks the Notification `id`, as `notify()` answered it, Acknowledged, and
-   * stops its Escalation. Idempotent: an id the calling App never sent, an
+   * stops its Escalation, or drops it if it is still held. Idempotent: an id the calling App never sent, an
    * unknown one included, is `{ ok: true }` and changes nothing.
    */
   ack(id: string): Promise<AckResult>;
