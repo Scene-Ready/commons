@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.46.0 — 2026-12-16
+
+- `oidc/claims`: `Organization` gains optional `internal`, `'testing' | 'demo'` (new type `InternalOrgKind`): auth's marker for an organization Scene Ready runs itself, so apps can tell it from a customer organization without keeping a list of org ids (commons#131, home#80). Absent means a customer organization. `parseIdentity` reads it and drops an organization whose `internal` is any other value, `null` included, like any other malformed field. Not breaking: the field is optional, and a parser that doesn't know it ignores it.
+
 ## 0.45.0 — 2026-12-16
 
 - `notifications/testing`: `createFakeNotify` gains `hold(userId, category)`: each Notification to that user in that Category (its key in the Manifest) is accepted and answered with `channels: []`, as notifications answers one it holds for the Digest, and the App may still `ack()` it (scene-ready-app#430).

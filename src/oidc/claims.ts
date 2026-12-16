@@ -6,6 +6,16 @@
  * No dependencies: runs in Workers, browsers and offline.
  */
 
+/** The values of an organization's `internal` marker. */
+const INTERNAL_ORG_KINDS = ['testing', 'demo'] as const;
+
+/**
+ * Marks an organization Scene Ready runs itself: `testing` for one kept to
+ * test against, `demo` for one that shows the products. Absent on a customer
+ * organization.
+ */
+export type InternalOrgKind = (typeof INTERNAL_ORG_KINDS)[number];
+
 /** The levels of `urn:auth:analytics`. */
 const CONSENT_LEVELS = ['identified', 'anonymous', 'none'] as const;
 
@@ -69,6 +79,8 @@ export interface Organization {
   role: string;
   /** True for the user's Active Org. */
   isActive: boolean;
+  /** Set on an internal organization; absent on a customer one. */
+  internal?: InternalOrgKind;
 }
 
 /** What the user may use in their Active Org. */
@@ -93,7 +105,8 @@ export interface ProductEntitlement {
 /**
  * Reads an ID token payload or a userinfo response. Throws a TypeError when
  * there is no `sub`. A malformed organization or product is dropped and the
- * rest kept; unknown fields are ignored.
+ * rest kept, including an organization whose `internal` marker isn't one this
+ * version knows; unknown fields are ignored.
  */
 export function parseIdentity(payload: Record<string, unknown>): Identity {
   const subject = payload.sub;
@@ -164,7 +177,7 @@ function parseOrganizations(claim: unknown): Organization[] {
 
 function parseOrganization(entry: unknown): Organization | null {
   if (!isRecord(entry)) return null;
-  const { id, name, slug, logo, type, role, isActive } = entry;
+  const { id, name, slug, logo, type, role, isActive, internal } = entry;
   if (
     typeof id !== 'string' ||
     typeof name !== 'string' ||
@@ -172,11 +185,14 @@ function parseOrganization(entry: unknown): Organization | null {
     !isStringOrNull(logo) ||
     (type !== 'personal' && type !== 'shared') ||
     typeof role !== 'string' ||
-    typeof isActive !== 'boolean'
+    typeof isActive !== 'boolean' ||
+    (internal !== undefined && !(INTERNAL_ORG_KINDS as readonly unknown[]).includes(internal))
   ) {
     return null;
   }
-  return { id, name, slug, logo, type, role, isActive };
+  const org: Organization = { id, name, slug, logo, type, role, isActive };
+  if (internal !== undefined) org.internal = internal as InternalOrgKind;
+  return org;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
