@@ -76,8 +76,9 @@ export interface FakePushSubscription {
  * Acknowledges a Notification the fake accepted from the same App, and changes
  * nothing for any other id. It models no
  * Preferences, Directory or Policy: a valid Notification under a registered
- * Manifest is always `{ ok: true, id, channels: ['email'] }`, as for a user
- * reached by email alone, and no Category ever retires.
+ * Manifest is `{ ok: true, id, channels: ['email'] }`, as for a user reached by
+ * email alone, or `channels: []` for a user and Category given to `hold`, and
+ * no Category ever retires.
  */
 export interface FakeNotify extends Notify {
   /** Each email sent, in order, with only the fields the contract defines; none it refused. */
@@ -96,6 +97,12 @@ export interface FakeNotify extends Notify {
   suppress(address: string): this;
   /** Makes the email provider refuse sends to an address, in any case: `sendEmail` answers `send_failed`. */
   failSendsTo(address: string): this;
+  /**
+   * Holds a user's Notifications in one Category, its key in the Manifest, as
+   * notifications does for a Category the user gets in the Digest: `notify`
+   * accepts each and answers `channels: []`. The App may still Acknowledge it.
+   */
+  hold(userId: string, category: string): this;
   /** The same fake, every store shared, bound as another App, as a second App's `NOTIFY` is. */
   as(app: string): FakeNotify;
 }
@@ -110,6 +117,8 @@ interface FakeStore {
   byHash: Map<string, Manifest | { issues: string[] }>;
   suppressed: Set<string>;
   failing: Set<string>;
+  /** The user and Category key of each pair `notify` holds, JSON-encoded. */
+  holding: Set<string>;
   emails: EmailInput[];
   notifications: NotifyInput[];
   operationalDays: Map<string, OperationalDay>;
@@ -126,6 +135,7 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       byHash: new Map(),
       suppressed: new Set(),
       failing: new Set(),
+      holding: new Set(),
       emails: [],
       notifications: [],
       operationalDays: new Map(),
@@ -142,6 +152,7 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
     byHash,
     suppressed,
     failing,
+    holding,
     emails,
     notifications,
     operationalDays,
@@ -173,6 +184,10 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       failing.add(address.toLowerCase());
       return this;
     },
+    hold(userId, category) {
+      holding.add(JSON.stringify([userId, category]));
+      return this;
+    },
     as(other) {
       return bindFake(store, other);
     },
@@ -198,7 +213,8 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       notifications.push(checked.input);
       const id = `ntf_${crypto.randomUUID()}`;
       sentBy.set(id, app);
-      return { ok: true, id, channels: ['email'] };
+      const held = holding.has(JSON.stringify([checked.input.userId, checked.input.category]));
+      return { ok: true, id, channels: held ? [] : ['email'] };
     },
     async setOperationalDay(orgId, day): Promise<OperationalDayResult> {
       if (app !== OPERATIONAL_DAY_APP) return { ok: false, reason: 'forbidden' };

@@ -405,7 +405,7 @@ await issueStaffInvitation({ env: { ...env, NOTIFY: notify } }, 'sam@example.tes
 expect(notify.emails).toEqual([expect.objectContaining({ to: 'sam@example.test' })]);
 ```
 
-`suppress(address)` makes `sendEmail` to it answer `suppressed`, and `failSendsTo(address)` makes it answer `send_failed`. `pushSubscriptions` holds every Push subscription registered, with its user, App and device. `notify()` works through the fake too: it registers your Manifest and records each Notification in `notifications`. The fake has no Preferences or Policy, so a valid Notification is always sent; test a refusal such as `muted` with a stub that answers it.
+`suppress(address)` makes `sendEmail` to it answer `suppressed`, and `failSendsTo(address)` makes it answer `send_failed`. `pushSubscriptions` holds every Push subscription registered, with its user, App and device. `notify()` works through the fake too: it registers your Manifest and records each Notification in `notifications`. The fake has no Preferences or Policy, so a valid Notification is always sent, by email, unless `hold(userId, category)` makes it answer `channels: []` for that user's Notifications in that Category, as notifications does for one it holds for the Digest; test a refusal such as `muted` with a stub that answers it.
 
 notifications runs `notifyContract` against its real entrypoint, and commons runs it against the fake, so the fake answers as notifications does. An app with its own `Notify` double runs it too:
 
