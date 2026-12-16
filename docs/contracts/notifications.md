@@ -117,7 +117,7 @@ There's no `data` field and no display type: an App keeps those in its own inbox
 
 `{ ok: true, id, channels }`, or `{ ok: false, reason }` with no `id`. `invalid` carries `issues: string[]`. A thrown RPC error is rethrown, never turned into a reason.
 
-`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it, `sms` when the text was handed to the SMS provider. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, `capped` when only a text was due and the cap refused it, and otherwise `send_failed`.
+`channels` names the Channels the Notification went out on: `email` when the email was handed to the provider, `push` when at least one of the user's devices accepted it, `sms` when the text was handed to the SMS provider, or the provider asked for it to be tried again, which notifications does within minutes; a text waiting for Escalation isn't counted. It is empty when the Notification was held for the Digest or quiet hours, which go out by email later. A Notification goes out on every Channel Policy picks, so one may fail while another succeeds: `ok` is true when at least one did. When none did, `reason` is the email's when email was tried, `capped` when only a text was due and the cap refused it, and otherwise `send_failed`.
 
 The reasons, in the order Policy checks them:
 

@@ -73,7 +73,10 @@ export type NotifyResult =
   | {
       ok: true;
       id: string;
-      /** The Channels it went out on; empty only when it was held for the Digest or quiet hours. */
+      /**
+       * The Channels it went out on, a text the SMS provider asked to be
+       * retried included; empty only when it was held for the Digest or quiet hours.
+       */
       channels: Channel[];
     }
   | Invalid
