@@ -117,6 +117,8 @@ describe('parseIdentity', () => {
           { ...team, id: 'org_4', isActive: 'yes' },
           { ...team, id: 'org_5', logo: undefined },
           { ...team, id: undefined },
+          { ...team, id: 'org_8', internal: 'staging' },
+          { ...team, id: 'org_9', internal: null },
           team,
         ],
       });
@@ -129,6 +131,17 @@ describe('parseIdentity', () => {
         'urn:auth:organizations': [{ ...team, colour: 'red' }],
       });
       expect(identity.organizations).toEqual([team]);
+    });
+
+    it('reads the internal-org marker', () => {
+      const testing = { ...team, id: 'org_6', internal: 'testing' };
+      const demo = { ...team, id: 'org_7', internal: 'demo' };
+      const identity = parseIdentity({
+        sub: 'usr_1',
+        'urn:auth:organizations': [testing, demo, team],
+      });
+      expect(identity.organizations).toEqual([testing, demo, team]);
+      expect(identity.organizations[2]).not.toHaveProperty('internal');
     });
   });
 
