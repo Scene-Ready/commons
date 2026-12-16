@@ -133,7 +133,7 @@ describe('parseIdentity', () => {
       expect(identity.organizations).toEqual([team]);
     });
 
-    it('reads the internal-org marker', () => {
+    it('keeps the internal marker on testing and demo organizations, and none on a customer one', () => {
       const testing = { ...team, id: 'org_6', internal: 'testing' };
       const demo = { ...team, id: 'org_7', internal: 'demo' };
       const identity = parseIdentity({
