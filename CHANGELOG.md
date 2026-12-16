@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.45.0 — 2026-12-16
+
+- `notifications/testing`: `createFakeNotify` gains `hold(userId, category)`: each Notification to that user in that Category (its key in the Manifest) is accepted and answered with `channels: []`, as notifications answers one it holds for the Digest, and the App may still `ack()` it (scene-ready-app#430).
+
 ## 0.44.0 — 2026-12-14
 
 - `auth`: **Breaking** for code that implements `NotificationsDirectory` or `Directory` itself, such as a test double: `orgAdmins(organizationId)`, for the SMS fair-use cap and its notice (commons#125, notifications#96). It answers `{ memberCount, adminUserIds }` (new type `OrgAdmins`): every member counted, a Personal org's one included, and the user ids of members whose role holds `owner` or `admin`, alone or joined by commas with others, each once, in no set order. No names or emails: those come from `contact()`. `null` for an org auth doesn't know. auth allows it to `notifications` only. A caller that only types its binding changes nothing.

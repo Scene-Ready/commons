@@ -98,6 +98,26 @@ describe('createFakeNotify', () => {
     expect(fake.notifications).toEqual([{ ...shiftCovered, category: 'shift.covered' }]);
     expect(fake.manifests).toEqual([staff]);
   });
+
+  it('holds a user’s Notifications in a Category given to hold(), and the App may still Acknowledge one', async () => {
+    const fake = createFakeNotify({ app: 'platform' }).hold('usr_reyes', 'shift.covered');
+    const held = await notify(fake, staff, { ...shiftCovered, category: 'shift.covered' });
+    const otherUser = await notify(fake, staff, {
+      ...shiftCovered,
+      userId: 'usr_chen',
+      category: 'shift.covered',
+    });
+    const otherCategory = await notify(fake, staff, { ...shiftCovered, category: 'shift.swap' });
+
+    expect(held).toEqual({ ok: true, id: expect.any(String), channels: [] });
+    for (const sent of [otherUser, otherCategory]) {
+      expect(sent).toEqual({ ok: true, id: expect.any(String), channels: ['email'] });
+    }
+    expect(fake.notifications).toHaveLength(3);
+    if (!held.ok) throw new Error('held');
+    await fake.ack(held.id);
+    expect(fake.acknowledged).toEqual([held.id]);
+  });
 });
 
 const staff = defineNotifications({
@@ -105,6 +125,14 @@ const staff = defineNotifications({
   categories: {
     'shift.covered': {
       label: 'Shift covered',
+      allowed: ['email', 'push'],
+      default: ['push'],
+      userCanDisable: true,
+      urgency: 'normal',
+      digest: 'allowed',
+    },
+    'shift.swap': {
+      label: 'Shift swaps',
       allowed: ['email', 'push'],
       default: ['push'],
       userCanDisable: true,
