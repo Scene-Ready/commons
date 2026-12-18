@@ -1,0 +1,208 @@
+/**
+ * The conditions Worker as an App sees it over its `CONDITIONS` service
+ * binding: weather, alerts and sun times for the places an App registers,
+ * through conditions' `Conditions` entrypoint. Copied from
+ * `Scene-Ready/conditions` `src/types.ts`; the contract is conditions'
+ * `docs/api.md` and `docs/events.md`. Types and their constants: nothing here
+ * calls conditions. How to bind it, with the App's key in `props`, is in the
+ * README.
+ *
+ * A conditions subscription is an App's standing interest in one place's
+ * conditions, not a Hub Subscription to events.
+ */
+
+/** A feed a subscription can ask for. Alerts come with every subscription. */
+export type Feed = 'observation' | 'forecast';
+export const FEEDS: readonly Feed[] = ['observation', 'forecast'];
+
+/** How fresh a subscription needs its readings. */
+export type RefreshClass = 'live' | 'standard' | 'daily';
+export const REFRESH_CLASSES: readonly RefreshClass[] = ['live', 'standard', 'daily'];
+
+/** Normalized alert severity, lowest first. */
+export type Severity = 'info' | 'advisory' | 'watch' | 'warning' | 'emergency';
+export const SEVERITIES: readonly Severity[] = [
+  'info',
+  'advisory',
+  'watch',
+  'warning',
+  'emergency',
+];
+
+/** Who a reading or alert came from. Keep it with anything you store; Open-Meteo data is CC BY 4.0. */
+export interface Attribution {
+  source: string;
+  text: string;
+  url: string;
+}
+
+/**
+ * Current conditions, SI units: °C, m/s, Pa, m, %. Wind direction is degrees
+ * true, the direction it blows from. Any value may be null when the source
+ * lacks it.
+ */
+export interface Observation {
+  observedAt: string;
+  stationId?: string;
+  text: string | null;
+  tempC: number | null;
+  dewpointC: number | null;
+  rhPct: number | null;
+  windSpeedMs: number | null;
+  windGustMs: number | null;
+  windDirDeg: number | null;
+  pressurePa: number | null;
+  visibilityM: number | null;
+}
+
+/** One forecast hour, in the same units as `Observation`. */
+export interface ForecastHour {
+  startsAt: string;
+  tempC: number | null;
+  rhPct: number | null;
+  windSpeedMs: number | null;
+  windGustMs: number | null;
+  windDirDeg: number | null;
+  precipChancePct: number | null;
+  text: string | null;
+}
+
+/** 48 hours, hourly. */
+export interface Forecast {
+  issuedAt: string;
+  hours: ForecastHour[];
+}
+
+/** Where a feed's value came from and how old it is. */
+export interface FeedMeta {
+  /** `nws` or `open-meteo`. */
+  source: string;
+  fetchedAt: string;
+  /** From the observation time for observations, else from `fetchedAt`. */
+  ageSec: number;
+  /** Older than twice the refresh interval: show an age badge. */
+  stale: boolean;
+  /** Served from the fallback source because the primary was stale. */
+  fallback: boolean;
+  attribution: Attribution;
+}
+
+/** A weather alert. Times are UTC ISO strings. */
+export interface Alert {
+  /** `sr:conditions:alert:<id>`. */
+  ref: string;
+  event: string;
+  severity: Severity;
+  headline: string | null;
+  description: string | null;
+  instruction: string | null;
+  areaDesc: string | null;
+  startsAt: string | null;
+  endsAt: string | null;
+  updatedAt: string;
+  status: 'active' | 'expired';
+  sourceUrl: string | null;
+  attribution: Attribution;
+}
+
+export interface Astronomy {
+  sunrise: string | null;
+  sunset: string | null;
+  civilDawn: string | null;
+  civilDusk: string | null;
+}
+
+/**
+ * Conditions for one subscription. `observation` and `forecast` are null
+ * until first fetched; `alerts` are the active ones, most severe first.
+ */
+export interface Conditions {
+  subscription: { ref: string; status: SubscriptionStatus; lat: number; lon: number };
+  observation: { value: Observation; meta: FeedMeta } | null;
+  forecast: { value: Forecast; meta: FeedMeta } | null;
+  alerts: Alert[];
+  astronomy: Astronomy;
+}
+
+/** Frozen conditions for an app to store on its own record. */
+export interface Snapshot extends Conditions {
+  capturedAt: string;
+}
+
+/** `pending` until conditions resolves the point at NWS; `unsupported` outside its coverage. */
+export type SubscriptionStatus = 'pending' | 'ready' | 'unsupported';
+
+export interface RegisterInput {
+  /** Any Reference the caller holds for `orgId`, `sr:<app>:<type>:<id>`, whichever App owns it. */
+  ref: string;
+  /** The auth organization; alerts for this place publish to it. */
+  orgId: string;
+  /** WGS 84 degrees. */
+  lat: number;
+  lon: number;
+  /** Default both. */
+  feeds?: Feed[];
+  /** Default `standard`. */
+  refreshClass?: RefreshClass;
+  /** Alerts below this are not published (still readable). Default `watch`. */
+  minSeverity?: Severity;
+  /** ISO time. Default: 24 h from now, at most 30 days. Renew to keep it alive. */
+  expiresAt?: string;
+}
+
+/** Why a call failed. `no_app`: the binding has no `props.app`. */
+export type ErrorCode = 'invalid' | 'not_found' | 'no_app';
+
+/** Every `Conditions` call resolves to one of these. `message` is for logs, never for end users. */
+export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string };
+
+/** An alert first covers one of the organization's places at or above that subscription's minimum severity. */
+export const CONDITIONS_ALERT_ISSUED = 'conditions.alert.issued.v1';
+/** NWS updated the alert: a new message in its chain, or changed content. */
+export const CONDITIONS_ALERT_UPDATED = 'conditions.alert.updated.v1';
+/** The alert ended, was cancelled, or no longer covers any of the organization's places. */
+export const CONDITIONS_ALERT_EXPIRED = 'conditions.alert.expired.v1';
+
+/** The events conditions publishes. Subscribe with the pattern `conditions.alert.*`. */
+export const ALERT_EVENT_TYPES = [
+  CONDITIONS_ALERT_ISSUED,
+  CONDITIONS_ALERT_UPDATED,
+  CONDITIONS_ALERT_EXPIRED,
+] as const;
+export type AlertEventType = (typeof ALERT_EVENT_TYPES)[number];
+
+/**
+ * An alert event's `data`. The event is a hint: its `subject` is the alert's
+ * Reference, `sr:conditions:alert:<id>`, stable across updates, and `orgid` the
+ * organization; refetch with `alert(subject)` and compare `updatedAt`, as
+ * events may arrive out of order. One event per (alert, organization), no
+ * `actor`.
+ */
+export interface AlertEventData {
+  event: string;
+  severity: Severity;
+  endsAt: string | null;
+}
+
+/**
+ * The `CONDITIONS` service binding: type an App's `env.CONDITIONS` with it.
+ * Every Reference is the caller's own: an App sees and changes only its own
+ * subscriptions. Reads never wait on a source.
+ */
+export interface ConditionsBinding {
+  /**
+   * Creates or replaces your subscription for `input.ref`. `pending` when NWS
+   * couldn't be reached; conditions finishes it later.
+   */
+  register(input: RegisterInput): Promise<Result<{ id: string; status: SubscriptionStatus }>>;
+  /** Moves the expiry, capped at 30 days out. */
+  renew(ref: string, expiresAt: string): Promise<Result<{ expiresAt: string }>>;
+  /** Deletes your subscription. Removing a missing one is fine. */
+  remove(ref: string): Promise<Result<null>>;
+  /** The latest conditions for your subscription. */
+  get(ref: string): Promise<Result<Conditions>>;
+  /** `get` plus `capturedAt`, to store on your record. */
+  snapshot(ref: string): Promise<Result<Snapshot>>;
+  /** One alert by `sr:conditions:alert:<id>`, as named in an alert event's `subject`. */
+  alert(ref: string): Promise<Result<Alert>>;
+}
