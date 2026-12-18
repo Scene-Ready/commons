@@ -389,7 +389,7 @@ if (got.ok) render(got.value.observation, got.value.alerts);
 
 `snapshot(ref)` is `get` plus `capturedAt`, to store on your record; `renew(ref, expiresAt)` keeps a subscription past its expiry (24 h by default, at most 30 days); `remove(ref)` ends it. Each feed carries `meta.stale`, `meta.ageSec` and `meta.fallback`: show an age badge on stale data, never block on it, and keep `attribution` with anything you store. Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }`; a caller sees only its own subscriptions.
 
-Each observation and forecast hour carries `sky`, a closed set (`SKIES`), and `isDay`. `skyIcon(sky, isDay)` gives the Lucide icon name for it and an accessible label, so every app shows the same glyph for the same weather; keep `text` beside it, since state is never an icon alone:
+Each observation and forecast hour carries `sky`, a closed set (`SKIES`), and `isDay`. `skyIcon(sky, isDay)` gives the Lucide icon name for it and a label, so every app shows the same glyph for the same weather; show `text` (or `label`) beside it, since state is never an icon alone, and hide the icon from screen readers; an icon standing alone gets `label` as its `aria-label`:
 
 ```tsx
 import { skyIcon } from '@scene-ready/commons/conditions';
@@ -398,7 +398,7 @@ import { DynamicIcon } from 'lucide-react/dynamic';
 const { value } = got.value.observation!;
 if (value.sky) {
   const { icon, label } = skyIcon(value.sky, value.isDay);
-  return <><DynamicIcon name={icon} aria-label={label} /> {value.text ?? label}</>;
+  return <><DynamicIcon name={icon} aria-hidden /> {value.text ?? label}</>;
 }
 ```
 

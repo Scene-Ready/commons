@@ -20,7 +20,7 @@ import {
   type Severity,
   SKIES,
   type Sky,
-  type SkyIcon,
+  type SkyGlyph,
   type Snapshot,
   type SubscriptionStatus,
   skyIcon,
@@ -142,15 +142,15 @@ describe('conditions', () => {
   });
 
   it('gives each Sky a Lucide icon and a label, with a moon for a clear or partly cloudy night', () => {
-    const day: Record<Sky, { icon: SkyIcon; label: string }> = {
+    const day: Record<Sky, SkyGlyph> = {
       clear: { icon: 'sun', label: 'Clear' },
       'partly-cloudy': { icon: 'cloud-sun', label: 'Partly cloudy' },
       cloudy: { icon: 'cloudy', label: 'Cloudy' },
       fog: { icon: 'cloud-fog', label: 'Fog' },
-      haze: { icon: 'haze', label: 'Haze or smoke' },
+      haze: { icon: 'haze', label: 'Haze, smoke or dust' },
       drizzle: { icon: 'cloud-drizzle', label: 'Drizzle' },
       rain: { icon: 'cloud-rain', label: 'Rain' },
-      freezing: { icon: 'cloud-hail', label: 'Freezing rain or sleet' },
+      freezing: { icon: 'cloud-hail', label: 'Freezing rain, sleet or ice pellets' },
       snow: { icon: 'cloud-snow', label: 'Snow' },
       thunderstorm: { icon: 'cloud-lightning', label: 'Thunderstorm' },
       tornado: { icon: 'tornado', label: 'Tornado' },
@@ -160,7 +160,7 @@ describe('conditions', () => {
       expect(skyIcon(sky, true)).toEqual(day[sky]);
       expect(skyIcon(sky, null)).toEqual(day[sky]);
     }
-    const night: Record<Sky, { icon: SkyIcon; label: string }> = {
+    const night: Record<Sky, SkyGlyph> = {
       ...day,
       clear: { icon: 'moon', label: 'Clear' },
       'partly-cloudy': { icon: 'cloud-moon', label: 'Partly cloudy' },

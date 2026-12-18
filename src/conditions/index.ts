@@ -68,7 +68,7 @@ export const SKIES: readonly Sky[] = [
  * A Lucide icon name, kebab-case as Lucide names them: the file in
  * `lucide-static`, `DynamicIcon`'s `name`, `CloudSun` in `lucide-react`.
  */
-export type SkyIcon =
+export type SkyIconName =
   | 'sun'
   | 'moon'
   | 'cloud-sun'
@@ -84,15 +84,21 @@ export type SkyIcon =
   | 'tornado'
   | 'wind';
 
-const SKY_ICONS: Record<Sky, { icon: SkyIcon; night?: SkyIcon; label: string }> = {
+/** What `skyIcon` answers: the icon to draw and its accessible name. */
+export interface SkyGlyph {
+  icon: SkyIconName;
+  label: string;
+}
+
+const SKY_ICONS: Record<Sky, { icon: SkyIconName; night?: SkyIconName; label: string }> = {
   clear: { icon: 'sun', night: 'moon', label: 'Clear' },
   'partly-cloudy': { icon: 'cloud-sun', night: 'cloud-moon', label: 'Partly cloudy' },
   cloudy: { icon: 'cloudy', label: 'Cloudy' },
   fog: { icon: 'cloud-fog', label: 'Fog' },
-  haze: { icon: 'haze', label: 'Haze or smoke' },
+  haze: { icon: 'haze', label: 'Haze, smoke or dust' },
   drizzle: { icon: 'cloud-drizzle', label: 'Drizzle' },
   rain: { icon: 'cloud-rain', label: 'Rain' },
-  freezing: { icon: 'cloud-hail', label: 'Freezing rain or sleet' },
+  freezing: { icon: 'cloud-hail', label: 'Freezing rain, sleet or ice pellets' },
   snow: { icon: 'cloud-snow', label: 'Snow' },
   thunderstorm: { icon: 'cloud-lightning', label: 'Thunderstorm' },
   tornado: { icon: 'tornado', label: 'Tornado' },
@@ -101,11 +107,12 @@ const SKY_ICONS: Record<Sky, { icon: SkyIcon; night?: SkyIcon; label: string }> 
 
 /**
  * The glyph for a reading's `sky`, the same in every App. A clear or partly
- * cloudy sky shows a moon when `isDay` is false; null counts as day. `label`
- * is the icon's accessible name; beside a reading, show its `text` too, since
- * state is never shown by an icon alone.
+ * cloudy sky shows a moon when `isDay` is false; null counts as day. Show
+ * text beside the icon, since state is never shown by an icon alone: the
+ * reading's `text`, or `label` when it has none. With text beside it, hide the
+ * icon from screen readers; give it `label` only when it stands alone.
  */
-export function skyIcon(sky: Sky, isDay: boolean | null): { icon: SkyIcon; label: string } {
+export function skyIcon(sky: Sky, isDay: boolean | null): SkyGlyph {
   const { icon, night, label } = SKY_ICONS[sky];
   return { icon: isDay === false && night ? night : icon, label };
 }
