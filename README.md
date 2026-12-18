@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo and a fake of it, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo and a fake of it, weather and alerts over conditions, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Runs in           |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -22,6 +22,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/feedback/react`        | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                                                                                                                                                            | browser, SSR      |
 | `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), `GeoJobs` (`startJob`, `job`, `jobResults`) for bulk lookups, the request, result (`GeocodeBatch` for a batch, `GeocodeJob` for a job) and error types, `GEO_BATCH_MAX`, `GEO_JOB_MAX` and `isJobKey`                                                                                                                                                                                                                                                                                                                                     | anywhere          |
 | `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, and records its calls; `geoContract`, the `Geo` contract as a Vitest suite that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                                                                                                                                                               | anywhere          |
+| `@scene-ready/commons/conditions`            | The conditions Worker as apps see it over `CONDITIONS`: `ConditionsBinding` (`register`, `renew`, `remove`, `get`, `snapshot`, `alert`), `RegisterInput`, the `Conditions` and `Snapshot` it answers with their feed, alert and astronomy types, `FEEDS`, `REFRESH_CLASSES` and `SEVERITIES`, and the alert events: `ALERT_EVENT_TYPES` and the `AlertEventData` they carry                                                                                                                                                                                                                                                                            | anywhere          |
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`, `orgNames`, `orgAdmins`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `Directory` (both), `Contact`, `OrgAdmins`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`, `ORG_NAMES_LIMIT`                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods) and `feedbackDirectoryContract` (feedback's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/theme`                 | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                                                                                                                                                        | anywhere          |
@@ -356,6 +357,48 @@ do {
 Each item answers with `geocodeMany`'s codes; geo retries its provider for a while, then answers `unavailable` for the items it couldn't reach, so resubmit those. Results are kept 7 days, then the job answers `not_found`.
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
+
+### Read conditions
+
+Weather, NWS alerts and sun times for a place come from conditions' `Conditions` entrypoint, which fetches each feed once per place and serves reads from its cache. Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
+
+```jsonc
+"services": [
+  { "binding": "CONDITIONS", "service": "conditions-prod", "entrypoint": "Conditions", "props": { "app": "platform" } }
+]
+```
+
+Bind `conditions-dev` in dev and `conditions-prod` in prod. Type the binding with `ConditionsBinding`, register a place, then read it:
+
+```ts
+import type { ConditionsBinding } from '@scene-ready/commons/conditions';
+
+// Inside ctx.waitUntil: register may call NWS once.
+await env.CONDITIONS.register({
+  ref: 'sr:platform:incident:inc_482', // any Reference you hold for orgId
+  orgId,
+  lat,
+  lon,
+  refreshClass: 'live',
+  expiresAt: new Date(Date.now() + 12 * 3_600_000).toISOString(),
+});
+
+const got = await env.CONDITIONS.get('sr:platform:incident:inc_482');
+if (got.ok) render(got.value.observation, got.value.alerts);
+```
+
+`snapshot(ref)` is `get` plus `capturedAt`, to store on your record; `renew(ref, expiresAt)` keeps a subscription past its expiry (24 h by default, at most 30 days); `remove(ref)` ends it. Each feed carries `meta.stale`, `meta.ageSec` and `meta.fallback`: show an age badge on stale data, never block on it, and keep `attribution` with anything you store. Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }`; a caller sees only its own subscriptions.
+
+Alerts reach the organization as events, one per (alert, organization). Subscribe with the pattern `conditions.alert.*`; each is a hint whose `subject` is the alert's ref, so refetch with `alert(subject)`:
+
+```ts
+import type { AlertEventData } from '@scene-ready/commons/conditions';
+
+const { severity } = event.data as AlertEventData;
+const alert = await env.CONDITIONS.alert(event.subject);
+```
+
+The contract is conditions' [`docs/api.md`](https://github.com/Scene-Ready/conditions/blob/main/docs/api.md) and [`docs/events.md`](https://github.com/Scene-Ready/conditions/blob/main/docs/events.md).
 
 ### Test against Geo
 

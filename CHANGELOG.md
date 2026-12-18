@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.47.0 — 2026-12-17
+
+- `conditions`: new entry point, the conditions Worker as an App sees it over its `CONDITIONS` service binding (commons#52, home#17). `ConditionsBinding`, the `Conditions` entrypoint's `register`, `renew`, `remove`, `get`, `snapshot` and `alert`, each answering `Result<T>` with codes `invalid`, `not_found` and `no_app`; the types `RegisterInput`, `Feed`, `RefreshClass`, `Severity`, `Conditions`, `Snapshot`, `Observation`, `Forecast`, `ForecastHour`, `FeedMeta`, `Alert`, `Astronomy`, `Attribution`, `SubscriptionStatus` and `ErrorCode`, with the constants `FEEDS`, `REFRESH_CLASSES` and `SEVERITIES`; and the alert events, `CONDITIONS_ALERT_ISSUED`, `CONDITIONS_ALERT_UPDATED`, `CONDITIONS_ALERT_EXPIRED`, `ALERT_EVENT_TYPES`, `AlertEventType` and `AlertEventData`, the payload `{ event, severity, endsAt }`. Copied from conditions' `src/types.ts`, unchanged; conditions switches to importing it next.
+
 ## 0.46.0 — 2026-12-16
 
 - `oidc/claims`: `Organization` gains optional `internal`, `'testing' | 'demo'` (new type `InternalOrgKind`): auth's marker for an organization Scene Ready runs itself, so apps can tell it from a customer organization without keeping a list of org ids (commons#131, home#80). Absent means a customer organization. `parseIdentity` reads it and drops an organization whose `internal` is any other value, `null` included, like any other malformed field. Not breaking: the field is optional, and a parser that doesn't know it ignores it.
