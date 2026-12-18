@@ -6,6 +6,9 @@
  * `docs/api.md` and `docs/events.md`. Types and their constants: nothing here
  * calls conditions. How to bind it, with the App's key in `props`, is in the
  * README.
+ *
+ * A conditions subscription is an App's standing interest in one place's
+ * conditions, not a Hub Subscription to events.
  */
 
 /** A feed a subscription can ask for. Alerts come with every subscription. */
@@ -153,11 +156,11 @@ export type ErrorCode = 'invalid' | 'not_found' | 'no_app';
 /** Every `Conditions` call resolves to one of these. `message` is for logs, never for end users. */
 export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string };
 
-/** An Alert first Covers one of the organization's subscriptions at or above its minimum Severity. */
+/** An alert first covers one of the organization's places at or above that subscription's minimum severity. */
 export const CONDITIONS_ALERT_ISSUED = 'conditions.alert.issued.v1';
-/** NWS updated the Alert: a new message in its chain, or changed content. */
+/** NWS updated the alert: a new message in its chain, or changed content. */
 export const CONDITIONS_ALERT_UPDATED = 'conditions.alert.updated.v1';
-/** The Alert ended, was cancelled, or no longer Covers any of the organization's places. */
+/** The alert ended, was cancelled, or no longer covers any of the organization's places. */
 export const CONDITIONS_ALERT_EXPIRED = 'conditions.alert.expired.v1';
 
 /** The events conditions publishes. Subscribe with the pattern `conditions.alert.*`. */
@@ -169,10 +172,10 @@ export const ALERT_EVENT_TYPES = [
 export type AlertEventType = (typeof ALERT_EVENT_TYPES)[number];
 
 /**
- * An alert event's `data`. The event is a hint: its `subject` is the Alert's
- * `sr:conditions:alert:<id>` ref, stable across updates, and `orgid` the
+ * An alert event's `data`. The event is a hint: its `subject` is the alert's
+ * Reference, `sr:conditions:alert:<id>`, stable across updates, and `orgid` the
  * organization; refetch with `alert(subject)` and compare `updatedAt`, as
- * events may arrive out of order. One event per (Alert, organization), no
+ * events may arrive out of order. One event per (alert, organization), no
  * `actor`.
  */
 export interface AlertEventData {
@@ -183,7 +186,7 @@ export interface AlertEventData {
 
 /**
  * The `CONDITIONS` service binding: type an App's `env.CONDITIONS` with it.
- * Every ref is the caller's own: an App sees and changes only its own
+ * Every Reference is the caller's own: an App sees and changes only its own
  * subscriptions. Reads never wait on a source.
  */
 export interface ConditionsBinding {

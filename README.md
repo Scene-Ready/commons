@@ -360,7 +360,7 @@ Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` a
 
 ### Read conditions
 
-Weather, NWS alerts and sun times for a place come from conditions' `Conditions` entrypoint, which fetches each feed once per place and serves reads from its cache. Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
+Weather, NWS alerts and sun times for a place come from conditions' `Conditions` entrypoint, which fetches each feed once per place and serves reads from its cache. You register a conditions subscription per place (not a Hub Subscription). Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
 
 ```jsonc
 "services": [
@@ -389,7 +389,7 @@ if (got.ok) render(got.value.observation, got.value.alerts);
 
 `snapshot(ref)` is `get` plus `capturedAt`, to store on your record; `renew(ref, expiresAt)` keeps a subscription past its expiry (24 h by default, at most 30 days); `remove(ref)` ends it. Each feed carries `meta.stale`, `meta.ageSec` and `meta.fallback`: show an age badge on stale data, never block on it, and keep `attribution` with anything you store. Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }`; a caller sees only its own subscriptions.
 
-Alerts reach the organization as events, one per (alert, organization). Subscribe with the pattern `conditions.alert.*`; each is a hint whose `subject` is the alert's ref, so refetch with `alert(subject)`:
+Alerts reach the organization as events, one per (alert, organization). Subscribe with the pattern `conditions.alert.*`; each is a hint whose `subject` is the alert's Reference, so refetch with `alert(subject)`:
 
 ```ts
 import type { AlertEventData } from '@scene-ready/commons/conditions';

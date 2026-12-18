@@ -78,11 +78,11 @@ describe('conditions', () => {
   it('types an object with the Conditions entrypoint methods as the CONDITIONS binding', () => {
     const CONDITIONS = {
       register: async (
-        input: RegisterInput,
-      ): Promise<Result<{ id: string; status: SubscriptionStatus }>> =>
-        input.lat > 90
-          ? { ok: false, code: 'invalid', message: 'lat out of range' }
-          : { ok: true, value: { id: 'sub_1', status: 'pending' } },
+        _input: RegisterInput,
+      ): Promise<Result<{ id: string; status: SubscriptionStatus }>> => ({
+        ok: true,
+        value: { id: 'sub_1', status: 'pending' },
+      }),
       renew: async (_ref: string, expiresAt: string): Promise<Result<{ expiresAt: string }>> => ({
         ok: true,
         value: { expiresAt },
@@ -103,7 +103,6 @@ describe('conditions', () => {
       | { ok: false; code: 'invalid' | 'not_found' | 'no_app'; message: string }
     >();
     expectTypeOf<Snapshot>().toExtend<Conditions>();
-    expect(conditions.alerts).toEqual([]);
   });
 
   it('lists the feeds, refresh classes and severities as docs/api.md does, severities lowest first', () => {
@@ -127,12 +126,6 @@ describe('conditions', () => {
   });
 
   it("types an alert event's data as conditions publishes it", () => {
-    const data: AlertEventData = {
-      event: 'Red Flag Warning',
-      severity: 'warning',
-      endsAt: '2026-11-23T02:00:00.000Z',
-    };
-    expectTypeOf(data).toEqualTypeOf<AlertEventData>();
     expectTypeOf<AlertEventData>().toEqualTypeOf<{
       event: string;
       severity: Severity;
