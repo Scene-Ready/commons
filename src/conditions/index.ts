@@ -1,9 +1,10 @@
 /**
  * The conditions Worker as an App sees it over its `CONDITIONS` service
  * binding: weather, alerts and sun times for the places an App registers,
- * through conditions' `Conditions` entrypoint. Copied from
- * `Scene-Ready/conditions` `src/types.ts`; the contract is conditions'
- * `docs/api.md` and `docs/events.md`. Types and their constants: nothing here
+ * through conditions' `Conditions` entrypoint. This is the only copy of these
+ * types: conditions implements `ConditionsBinding`, so change the API here
+ * first. The contract is conditions' `docs/api.md` and `docs/events.md`.
+ * Types and their constants: nothing here
  * calls conditions. How to bind it, with the App's key in `props`, is in the
  * README.
  *
