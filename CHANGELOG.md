@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.48.0 — 2026-12-18
+
+- `conditions`: a structured sky condition for weather glyphs (commons#136, conditions#18). New type `Sky`, a closed set listed in `SKIES`: `clear`, `partly-cloudy`, `cloudy`, `fog`, `haze` (smoke and dust too), `drizzle`, `rain`, `freezing` (sleet, freezing rain, ice pellets), `snow`, `thunderstorm` (hail too), `tornado` and `wind`. `Observation` and `ForecastHour` gain `sky: Sky | null` and `isDay: boolean | null`. New `skyIcon(sky, isDay)` answers a `SkyGlyph`, `{ icon, label }`: a Lucide icon name (new type `SkyIconName`, kebab-case, as `lucide-static` and `DynamicIcon` name them) and a label, with a moon for a clear or partly cloudy night and a null `isDay` counted as day. **Breaking** for code that builds an `Observation` or `ForecastHour` itself, such as conditions or a test double; an App that only reads them changes nothing. conditions fills the fields in next (conditions#19).
+
 ## 0.47.0 — 2026-12-17
 
 - `conditions`: new entry point, the conditions Worker as an App sees it over its `CONDITIONS` service binding (commons#52, home#17). `ConditionsBinding`, the `Conditions` entrypoint's `register`, `renew`, `remove`, `get`, `snapshot` and `alert`, each answering `Result<T>` with codes `invalid`, `not_found` and `no_app`; the types `RegisterInput`, `Feed`, `RefreshClass`, `Severity`, `Conditions`, `Snapshot`, `Observation`, `Forecast`, `ForecastHour`, `FeedMeta`, `Alert`, `Astronomy`, `Attribution`, `SubscriptionStatus` and `ErrorCode`, with the constants `FEEDS`, `REFRESH_CLASSES` and `SEVERITIES`; and the alert events, `CONDITIONS_ALERT_ISSUED`, `CONDITIONS_ALERT_UPDATED`, `CONDITIONS_ALERT_EXPIRED`, `ALERT_EVENT_TYPES`, `AlertEventType` and `AlertEventData`, the payload `{ event, severity, endsAt }`. The types are copied unchanged from conditions' `src/types.ts`, the events from its `docs/events.md`; conditions' `ALERT_ISSUED`, `ALERT_UPDATED` and `ALERT_EXPIRED` take the `CONDITIONS_` prefix here. conditions switches to importing it next.
