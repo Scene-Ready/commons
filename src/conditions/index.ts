@@ -4,7 +4,7 @@
  * through conditions' `Conditions` entrypoint. This is the only copy of these
  * types: conditions implements `ConditionsBinding`, so change the API here
  * first. The contract is conditions' `docs/api.md` and `docs/events.md`.
- * Types and their constants: nothing here
+ * Types and their constants, and `skyIcon`: nothing here
  * calls conditions. How to bind it, with the App's key in `props`, is in the
  * README.
  *
@@ -30,6 +30,86 @@ export const SEVERITIES: readonly Severity[] = [
   'emergency',
 ];
 
+/**
+ * The sky in a reading, for picking a glyph: `skyIcon` maps it to one. A
+ * closed set, coarser than `text`, which stays the description to show.
+ * `haze` covers smoke and dust; `freezing` covers sleet, freezing rain and ice
+ * pellets; `thunderstorm` covers hail.
+ */
+export type Sky =
+  | 'clear'
+  | 'partly-cloudy'
+  | 'cloudy'
+  | 'fog'
+  | 'haze'
+  | 'drizzle'
+  | 'rain'
+  | 'freezing'
+  | 'snow'
+  | 'thunderstorm'
+  | 'tornado'
+  | 'wind';
+export const SKIES: readonly Sky[] = [
+  'clear',
+  'partly-cloudy',
+  'cloudy',
+  'fog',
+  'haze',
+  'drizzle',
+  'rain',
+  'freezing',
+  'snow',
+  'thunderstorm',
+  'tornado',
+  'wind',
+];
+
+/**
+ * A Lucide icon name, kebab-case as Lucide names them: the file in
+ * `lucide-static`, `DynamicIcon`'s `name`, `CloudSun` in `lucide-react`.
+ */
+export type SkyIcon =
+  | 'sun'
+  | 'moon'
+  | 'cloud-sun'
+  | 'cloud-moon'
+  | 'cloudy'
+  | 'cloud-fog'
+  | 'haze'
+  | 'cloud-drizzle'
+  | 'cloud-rain'
+  | 'cloud-hail'
+  | 'cloud-snow'
+  | 'cloud-lightning'
+  | 'tornado'
+  | 'wind';
+
+const SKY_ICONS: Record<Sky, { icon: SkyIcon; night?: SkyIcon; label: string }> = {
+  clear: { icon: 'sun', night: 'moon', label: 'Clear' },
+  'partly-cloudy': { icon: 'cloud-sun', night: 'cloud-moon', label: 'Partly cloudy' },
+  cloudy: { icon: 'cloudy', label: 'Cloudy' },
+  fog: { icon: 'cloud-fog', label: 'Fog' },
+  haze: { icon: 'haze', label: 'Haze or smoke' },
+  drizzle: { icon: 'cloud-drizzle', label: 'Drizzle' },
+  rain: { icon: 'cloud-rain', label: 'Rain' },
+  freezing: { icon: 'cloud-hail', label: 'Freezing rain or sleet' },
+  snow: { icon: 'cloud-snow', label: 'Snow' },
+  thunderstorm: { icon: 'cloud-lightning', label: 'Thunderstorm' },
+  tornado: { icon: 'tornado', label: 'Tornado' },
+  wind: { icon: 'wind', label: 'Windy' },
+};
+
+/**
+ * The glyph for a reading's `sky`, the same in every App. A clear or partly
+ * cloudy sky shows a moon when `isDay` is false; null counts as day. `label`
+ * is the icon's accessible name; beside a reading, show its `text` too, since
+ * state is never shown by an icon alone.
+ */
+export function skyIcon(sky: Sky, isDay: boolean | null): { icon: SkyIcon; label: string } {
+  const { icon, night, label } = SKY_ICONS[sky];
+  return { icon: isDay === false && night ? night : icon, label };
+}
+
 /** Who a reading or alert came from. Keep it with anything you store; Open-Meteo data is CC BY 4.0. */
 export interface Attribution {
   source: string;
@@ -46,6 +126,10 @@ export interface Observation {
   observedAt: string;
   stationId?: string;
   text: string | null;
+  /** Null when the source gives nothing to map. */
+  sky: Sky | null;
+  /** Whether the sun is up, for a day or night glyph. Null when the source doesn't say. */
+  isDay: boolean | null;
   tempC: number | null;
   dewpointC: number | null;
   rhPct: number | null;
@@ -66,6 +150,10 @@ export interface ForecastHour {
   windDirDeg: number | null;
   precipChancePct: number | null;
   text: string | null;
+  /** Null when the source gives nothing to map. */
+  sky: Sky | null;
+  /** Whether the sun is up, for a day or night glyph. Null when the source doesn't say. */
+  isDay: boolean | null;
 }
 
 /** 48 hours, hourly. */

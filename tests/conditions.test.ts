@@ -11,13 +11,19 @@ import {
   type Conditions,
   type ConditionsBinding,
   FEEDS,
+  type ForecastHour,
+  type Observation,
   REFRESH_CLASSES,
   type RegisterInput,
   type Result,
   SEVERITIES,
   type Severity,
+  SKIES,
+  type Sky,
+  type SkyIcon,
   type Snapshot,
   type SubscriptionStatus,
+  skyIcon,
 } from '../src/conditions/index.js';
 
 // Mostly types: those checks run at typecheck, so `npm run typecheck` is the real test.
@@ -35,6 +41,8 @@ const conditions: Conditions = {
       observedAt: '2026-11-23T16:53:00.000Z',
       stationId: 'KBNW',
       text: 'Clear',
+      sky: 'clear',
+      isDay: true,
       tempC: 4.4,
       dewpointC: -2.2,
       rhPct: 62,
@@ -109,6 +117,55 @@ describe('conditions', () => {
     expect(FEEDS).toEqual(['observation', 'forecast']);
     expect(REFRESH_CLASSES).toEqual(['live', 'standard', 'daily']);
     expect(SEVERITIES).toEqual(['info', 'advisory', 'watch', 'warning', 'emergency']);
+  });
+
+  it('lists every Sky, and carries sky and isDay on observations and forecast hours', () => {
+    expect(SKIES).toEqual([
+      'clear',
+      'partly-cloudy',
+      'cloudy',
+      'fog',
+      'haze',
+      'drizzle',
+      'rain',
+      'freezing',
+      'snow',
+      'thunderstorm',
+      'tornado',
+      'wind',
+    ]);
+    expectTypeOf<(typeof SKIES)[number]>().toEqualTypeOf<Sky>();
+    expectTypeOf<Observation['sky']>().toEqualTypeOf<Sky | null>();
+    expectTypeOf<Observation['isDay']>().toEqualTypeOf<boolean | null>();
+    expectTypeOf<ForecastHour['sky']>().toEqualTypeOf<Sky | null>();
+    expectTypeOf<ForecastHour['isDay']>().toEqualTypeOf<boolean | null>();
+  });
+
+  it('gives each Sky a Lucide icon and a label, with a moon for a clear or partly cloudy night', () => {
+    const day: Record<Sky, { icon: SkyIcon; label: string }> = {
+      clear: { icon: 'sun', label: 'Clear' },
+      'partly-cloudy': { icon: 'cloud-sun', label: 'Partly cloudy' },
+      cloudy: { icon: 'cloudy', label: 'Cloudy' },
+      fog: { icon: 'cloud-fog', label: 'Fog' },
+      haze: { icon: 'haze', label: 'Haze or smoke' },
+      drizzle: { icon: 'cloud-drizzle', label: 'Drizzle' },
+      rain: { icon: 'cloud-rain', label: 'Rain' },
+      freezing: { icon: 'cloud-hail', label: 'Freezing rain or sleet' },
+      snow: { icon: 'cloud-snow', label: 'Snow' },
+      thunderstorm: { icon: 'cloud-lightning', label: 'Thunderstorm' },
+      tornado: { icon: 'tornado', label: 'Tornado' },
+      wind: { icon: 'wind', label: 'Windy' },
+    };
+    for (const sky of SKIES) {
+      expect(skyIcon(sky, true)).toEqual(day[sky]);
+      expect(skyIcon(sky, null)).toEqual(day[sky]);
+    }
+    const night: Record<Sky, { icon: SkyIcon; label: string }> = {
+      ...day,
+      clear: { icon: 'moon', label: 'Clear' },
+      'partly-cloudy': { icon: 'cloud-moon', label: 'Partly cloudy' },
+    };
+    for (const sky of SKIES) expect(skyIcon(sky, false)).toEqual(night[sky]);
   });
 
   it('names the three alert event types', () => {
