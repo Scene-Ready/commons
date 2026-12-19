@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { GeocodeResult, RouteResult } from '../src/geo/index.js';
-import { createFakeGeo, geoContract, geoRoutingContract } from '../src/geo/testing.js';
+import type { GeocodeResult, LonLat, RouteResult, StreetMatch } from '../src/geo/index.js';
+import {
+  createFakeGeo,
+  geoContract,
+  geoRoutingContract,
+  geoStreetMatchContract,
+} from '../src/geo/testing.js';
 
 const boone: GeocodeResult = {
   latitude: 42.0597,
@@ -50,12 +55,14 @@ describe('createFakeGeo', () => {
     await geo.geocodeMany({ items: { a: { address: '' } } });
     await geo.reverseMany({ items: {} });
     await geo.route({ origin: { latitude: 91, longitude: 0 }, destination: scene });
+    await geo.matchStreet({ points: [[-93.8851, 42.0601]] });
     expect(geo.calls).toEqual([
       { method: 'geocode', request: { address } },
       { method: 'reverse', request: { latitude: 91, longitude: 0 } },
       { method: 'geocodeMany', request: { items: { a: { address: '' } } } },
       { method: 'reverseMany', request: { items: {} } },
       { method: 'route', request: { origin: { latitude: 91, longitude: 0 }, destination: scene } },
+      { method: 'matchStreet', request: { points: [[-93.8851, 42.0601]] } },
     ]);
   });
 
@@ -66,7 +73,8 @@ describe('createFakeGeo', () => {
     await expect(geo.geocodeMany({ items: {} })).rejects.toThrow();
     await expect(geo.reverseMany({ items: {} })).rejects.toThrow();
     await expect(geo.route({ origin: station, destination: scene })).rejects.toThrow();
-    expect(geo.calls).toHaveLength(5);
+    await expect(geo.matchStreet({ points: drawn })).rejects.toThrow();
+    expect(geo.calls).toHaveLength(6);
   });
 });
 
@@ -118,4 +126,36 @@ geoRoutingContract('createFakeGeo', async () => ({
   outOfCoverage: omaha,
   noRoute: { origin: station, destination: unreachable },
   oneWay: { origin: station, destination: oneWayEnd, side: 'driver' },
+}));
+
+const drawn: LonLat[] = [
+  [-93.8851, 42.0601],
+  [-93.8852, 42.0575],
+  [-93.8851, 42.0548],
+  [-93.8726, 42.0549],
+];
+const storyToMamie: StreetMatch = {
+  line: [
+    [-93.8851, 42.0601],
+    [-93.8851, 42.0548],
+    [-93.8726, 42.0548],
+  ],
+  streetNames: ['Story Street', 'Mamie Eisenhower Avenue'],
+  lengthM: 1450,
+};
+const acrossAField: LonLat[] = [
+  [-93.86, 42.07],
+  [-93.85, 42.075],
+];
+
+function matchingFake() {
+  return createFakeGeo().placeMatch(drawn, storyToMamie).outOfCoverage(omaha);
+}
+
+geoStreetMatchContract('createFakeGeo', async () => ({
+  geo: matchingFake(),
+  unavailable: matchingFake().unavailable(),
+  known: { points: drawn, result: storyToMamie },
+  outOfCoverage: [omaha.longitude, omaha.latitude],
+  noMatch: acrossAField,
 }));

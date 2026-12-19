@@ -1,7 +1,7 @@
 /**
  * The geo Worker as an App sees it over its `GEO` service binding: geocoding
  * through geo's `Geo` entrypoint, so the Geocodio key lives in one place, and
- * apparatus routing (`GeoRouting`).
+ * apparatus routing and street matching (`GeoRouting`).
  * Copied from `Scene-Ready/geo` `src/types.ts`; the contract is geo's
  * `docs/api.md`. Types, the batch, job and route limits and `isJobKey`:
  * nothing here calls geo.
@@ -322,10 +322,54 @@ export interface RouteResult {
 }
 
 /**
+ * Why a street match failed. Its own set, as `RouteErrorCode` is.
+ *
+ * - `no_app`: the binding has no `props.app`.
+ * - `invalid`: `points` isn't 2 to `ROUTE_LINE_POINTS_MAX` `[longitude,
+ *   latitude]` positions, each in range.
+ * - `out_of_coverage`: a point lies outside every routing shard. Geo checks
+ *   this before matching, so it answers this even while the router is down.
+ * - `no_match`: the points are covered but follow no street.
+ * - `unavailable`: the router is down; retry later.
+ */
+export type MatchErrorCode = 'no_app' | 'invalid' | 'out_of_coverage' | 'no_match' | 'unavailable';
+
+/**
+ * A line drawn vertex by vertex, to snap onto the streets it follows:
+ * 2 to `ROUTE_LINE_POINTS_MAX` positions, in the order drawn.
+ */
+export interface MatchStreetRequest {
+  points: LonLat[];
+}
+
+/** The streets a drawn line follows. */
+export interface StreetMatch {
+  /**
+   * The street path through the points, in order: at most
+   * `ROUTE_LINE_POINTS_MAX` positions, so it goes straight into a
+   * `RouteLine`'s `line`, as an anchor or an avoid.
+   */
+  line: LonLat[];
+  /**
+   * The names of the streets it follows, in order, each once; empty when they
+   * are all unnamed. The editor's default label.
+   */
+  streetNames: string[];
+  /** The length of `line`, in metres. */
+  lengthM: number;
+}
+
+/**
  * The routing half of the `GEO` binding: type `env.GEO` as
  * `GeoBinding & GeoRouting` to use it.
  */
 export interface GeoRouting {
   /** A route for one apparatus, with the codes in `RouteErrorCode`. */
   route(request: RouteRequest): Promise<Result<RouteResult, RouteErrorCode>>;
+  /**
+   * Snap a drawn line onto the streets it follows, for an anchor or avoid
+   * editor, with the codes in `MatchErrorCode`. Geo stores nothing: save the
+   * answer's `line` with the rest of your App's routing data.
+   */
+  matchStreet(request: MatchStreetRequest): Promise<Result<StreetMatch, MatchErrorCode>>;
 }
