@@ -1,7 +1,8 @@
 /**
  * `@scene-ready/commons/geo/testing`: a fake of geo's `Geo` entrypoint, for
- * apps' tests, and the `Geo` contract (geo's `docs/api.md`) as two Vitest
- * suites: `geoContract` for geocoding and `geoRoutingContract` for routes.
+ * apps' tests, and the `Geo` contract (geo's `docs/api.md`) as three Vitest
+ * suites: `geoContract` for geocoding, `geoRoutingContract` for routes and
+ * `geoStreetMatchContract` for street matching.
  * Pass the fake where the app would use its `GEO` binding; geo runs the suites
  * against its real entrypoint, and commons against the fake, so the two can't
  * drift.
@@ -23,6 +24,8 @@ import {
   type GeocodeResult,
   type GeoRouting,
   type LonLat,
+  type MatchErrorCode,
+  type MatchStreetRequest,
   type Result,
   type ReverseGeocodeRequest,
   type ReverseManyRequest,
@@ -35,6 +38,7 @@ import {
   type RouteRequest,
   type RouteResult,
   type RouteSide,
+  type StreetMatch,
 } from './index.js';
 
 /** One call the fake got, with the request as it came. */
@@ -43,7 +47,8 @@ export type GeoCall =
   | { method: 'reverse'; request: ReverseGeocodeRequest }
   | { method: 'geocodeMany'; request: GeocodeManyRequest }
   | { method: 'reverseMany'; request: ReverseManyRequest }
-  | { method: 'route'; request: RouteRequest };
+  | { method: 'route'; request: RouteRequest }
+  | { method: 'matchStreet'; request: MatchStreetRequest };
 
 /** Where a place is, and any of its result's other fields. */
 export type Place = Pick<GeocodeResult, 'latitude' | 'longitude'> &
@@ -60,6 +65,10 @@ export type Place = Pick<GeocodeResult, 'latitude' | 'longitude'> &
  * `apparatus`, each line's positions and factor, each closure's ring and the
  * four `ROUTE_*` limits) and answers `invalid` for a bad one. A route between
  * ends you haven't placed with `placeRoute` is `no_route`.
+ *
+ * It matches streets too: it checks `matchStreet`'s points as geo does (2 to
+ * `ROUTE_LINE_POINTS_MAX` positions, each in range) and answers `invalid` for
+ * bad ones. Points you haven't placed with `placeMatch` are `no_match`.
  */
 export interface FakeGeo extends GeoBinding, GeoRouting {
   /** Every call it got, in order, refused ones too. A batch is one call. */
@@ -76,9 +85,10 @@ export interface FakeGeo extends GeoBinding, GeoRouting {
   /** `reverse` answers `invalid` at the point, as for one with no address near it (open water). */
   nothingNear(point: ReverseGeocodeRequest): this;
   /**
-   * Every later lookup or route that passes the checks answers `unavailable`,
-   * as when geo's provider or router is down. A route with an end outside
-   * coverage still answers `out_of_coverage`: geo checks that first.
+   * Every later lookup, route or street match that passes the checks answers
+   * `unavailable`, as when geo's provider or router is down. A route or match
+   * with a point outside coverage still answers `out_of_coverage`: geo checks
+   * that first.
    */
   unavailable(): this;
   /**
@@ -90,7 +100,15 @@ export interface FakeGeo extends GeoBinding, GeoRouting {
     destination: RouteRequest['destination'],
     result: RouteResult,
   ): this;
-  /** `route` answers `out_of_coverage` for a request with the point as either end. */
+  /**
+   * `matchStreet` answers this result for exactly these points, in this
+   * order.
+   */
+  placeMatch(points: LonLat[], result: StreetMatch): this;
+  /**
+   * `route` answers `out_of_coverage` for a request with the point as either
+   * end, and `matchStreet` for one with it among the points.
+   */
   outOfCoverage(point: RouteRequest['origin']): this;
   /** Every later call rejects, as a missing or broken binding does. */
   down(): this;
@@ -103,6 +121,7 @@ export function createFakeGeo(): FakeGeo {
   const unparseable = new Set<string>();
   const nothingNear = new Set<string>();
   const routes = new Map<string, RouteResult>();
+  const matches = new Map<string, StreetMatch>();
   const uncovered = new Set<string>();
   const calls: GeoCall[] = [];
   let provider: 'up' | 'unavailable' = 'up';
@@ -184,6 +203,10 @@ export function createFakeGeo(): FakeGeo {
       routes.set(routeKey(origin, destination), result);
       return this;
     },
+    placeMatch(points, result) {
+      matches.set(matchKey(points), result);
+      return this;
+    },
     outOfCoverage(point) {
       uncovered.add(pointKey(point));
       return this;
@@ -222,6 +245,18 @@ export function createFakeGeo(): FakeGeo {
       if (provider === 'unavailable') return fail('unavailable', 'the router is down');
       const found = routes.get(routeKey(request.origin, request.destination));
       return found ? { ok: true, value: found } : fail('no_route', 'no route joins the ends');
+    },
+    async matchStreet(request) {
+      record({ method: 'matchStreet', request });
+      const checked = checkMatch(request);
+      if (!checked.ok) return checked;
+      const points = checked.value;
+      if (points.some((position) => uncovered.has(lonLatKey(position)))) {
+        return fail('out_of_coverage', 'a point lies outside every routing shard');
+      }
+      if (provider === 'unavailable') return fail('unavailable', 'the router is down');
+      const found = matches.get(matchKey(points));
+      return found ? { ok: true, value: found } : fail('no_match', 'the points follow no street');
     },
   };
 }
@@ -308,6 +343,18 @@ function routeFault(request: RouteRequest): string | null {
   return null;
 }
 
+/** The points, or `invalid`, as geo checks a street-match request. */
+function checkMatch(request: MatchStreetRequest): Result<LonLat[], MatchErrorCode> {
+  const points = request?.points;
+  if (!positions(points, 2, ROUTE_LINE_POINTS_MAX) || !points.every(isLonLat)) {
+    return fail(
+      'invalid',
+      `points must be 2–${ROUTE_LINE_POINTS_MAX} [longitude, latitude] positions`,
+    );
+  }
+  return { ok: true, value: points };
+}
+
 /** What's wrong with an anchor or avoid, or `null`. `factorOk` is its kind's factor range. */
 function lineFaultOf(line: RouteLine, factorOk: (factor: number) => boolean): string | null {
   if (!positions(line?.line, 2, ROUTE_LINE_POINTS_MAX) || !line.line.every(isLonLat)) {
@@ -353,11 +400,20 @@ function pointKey({ latitude, longitude }: ReverseGeocodeRequest): string {
   return `${latitude},${longitude}`;
 }
 
+/** A position's key in the same form as `pointKey`'s, so either finds what the other stored. */
+function lonLatKey([longitude, latitude]: LonLat): string {
+  return pointKey({ latitude, longitude });
+}
+
 function routeKey(
   origin: RouteRequest['origin'],
   destination: RouteRequest['destination'],
 ): string {
   return `${pointKey(origin)}>${pointKey(destination)}`;
+}
+
+function matchKey(points: LonLat[]): string {
+  return JSON.stringify(points);
 }
 
 /** The `GeoBinding` under test and what its provider knows, however it was set up. */
@@ -612,7 +668,7 @@ const nowhere: ReverseGeocodeRequest = { latitude: 41.5, longitude: -100.25 };
 
 const MAX_ADDRESS = 500;
 
-function failure(code: ErrorCode | RouteErrorCode) {
+function failure(code: ErrorCode | RouteErrorCode | MatchErrorCode) {
   return { ok: false, code, message: expect.any(String) };
 }
 
@@ -842,3 +898,142 @@ export function geoRoutingContract(name: string, setup: () => Promise<GeoRouting
 }
 
 const ARRIVAL_SIDES: readonly ArrivalSide[] = ['driver', 'passenger', 'ahead'];
+
+/** The `GeoRouting` under test and the streets its router knows, however it was set up. */
+export interface GeoStreetMatchFixture {
+  /** Bound with a `props.app`, its router up. */
+  geo: GeoRouting;
+  /**
+   * Bound with a `props.app`, its router down: every match it would compute
+   * answers `unavailable`. It still knows `outOfCoverage` is outside coverage.
+   */
+  unavailable: GeoRouting;
+  /** Points the router matches, and the match it answers. */
+  known: { points: LonLat[]; result: StreetMatch };
+  /** A position outside every routing shard: a match with it among the points is `out_of_coverage`. */
+  outOfCoverage: LonLat;
+  /** Covered points that follow no street, such as across a field: `no_match`. */
+  noMatch: LonLat[];
+}
+
+/**
+ * Registers a `describe` block that checks every answer of geo's
+ * `matchStreet` except `no_app`, against the fixture `setup` returns. `setup`
+ * runs before each test.
+ */
+export function geoStreetMatchContract(
+  name: string,
+  setup: () => Promise<GeoStreetMatchFixture>,
+): void {
+  describe(`${name} keeps the Geo street-match contract`, () => {
+    let fixture: GeoStreetMatchFixture;
+    beforeEach(async () => {
+      fixture = await setup();
+    });
+
+    it('answers known points with their match', async () => {
+      expect(await fixture.geo.matchStreet({ points: fixture.known.points })).toEqual({
+        ok: true,
+        value: fixture.known.result,
+      });
+    });
+
+    it('answers a line that fits an anchor or avoid, naming each street once', async () => {
+      const answer = await fixture.geo.matchStreet({ points: fixture.known.points });
+      expectUsableMatch(answer);
+    });
+
+    it('answers no_match for covered points that follow no street', async () => {
+      expect(await fixture.geo.matchStreet({ points: fixture.noMatch })).toEqual(
+        failure('no_match'),
+      );
+    });
+
+    it.each([
+      ['first', (points: LonLat[]) => [fixture.outOfCoverage, ...points.slice(1)]],
+      ['last', (points: LonLat[]) => [...points.slice(0, -1), fixture.outOfCoverage]],
+    ])('answers out_of_coverage with the %s point outside coverage', async (_, swap) => {
+      const points = swap(fixture.known.points);
+      expect(await fixture.geo.matchStreet({ points })).toEqual(failure('out_of_coverage'));
+    });
+
+    describe('checks the request', () => {
+      /** `count` points evenly along the known points' first leg. */
+      function along(count: number): LonLat[] {
+        const [[x0, y0], [x1, y1]] = fixture.known.points as [LonLat, LonLat];
+        return Array.from({ length: count }, (_, i): LonLat => {
+          const t = i / (count - 1);
+          return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
+        });
+      }
+
+      it.each<[string, () => unknown]>([
+        ['1 point', () => ({ points: along(2).slice(0, 1) })],
+        ['no points', () => ({ points: [] })],
+        [
+          `${ROUTE_LINE_POINTS_MAX + 1} points`,
+          () => ({ points: along(ROUTE_LINE_POINTS_MAX + 1) }),
+        ],
+        ['a longitude over 180', () => ({ points: [[180.0001, 0], ...along(2)] })],
+        ['a latitude under −90', () => ({ points: [...along(2), [0, -90.0001]] })],
+        ['a position of 3 numbers', () => ({ points: [[...along(2)[0]!, 0], ...along(2)] })],
+        [
+          'a position as an object',
+          () => ({ points: [{ longitude: 0, latitude: 0 }, ...along(2)] }),
+        ],
+        ['a coordinate as a string', () => ({ points: [['-93.88', '42.06'], ...along(2)] })],
+        ['points that aren’t an array', () => ({ points: { 0: along(2)[0], 1: along(2)[1] } })],
+        ['no points field', () => ({})],
+        ['no request', () => undefined],
+      ])('answers invalid for %s', async (_, request) => {
+        expect(await fixture.geo.matchStreet(request() as MatchStreetRequest)).toEqual(
+          failure('invalid'),
+        );
+      });
+
+      it.each([
+        ['2 points', 2],
+        [`${ROUTE_LINE_POINTS_MAX} points`, ROUTE_LINE_POINTS_MAX],
+      ])('matches %s', async (_, count) => {
+        const answer = await fixture.geo.matchStreet({ points: along(count) });
+        expect(answer.ok || answer.code).not.toBe('invalid');
+        if (answer.ok) expectUsableMatch(answer);
+      });
+    });
+
+    describe('with its router down', () => {
+      it('answers unavailable for a match it would compute', async () => {
+        expect(await fixture.unavailable.matchStreet({ points: fixture.known.points })).toEqual(
+          failure('unavailable'),
+        );
+      });
+
+      it('answers out_of_coverage for a point outside coverage, checked before matching', async () => {
+        const points = [...fixture.known.points, fixture.outOfCoverage];
+        expect(await fixture.unavailable.matchStreet({ points })).toEqual(
+          failure('out_of_coverage'),
+        );
+      });
+
+      it('answers invalid for points it checks first', async () => {
+        const points = fixture.known.points.slice(0, 1);
+        expect(await fixture.unavailable.matchStreet({ points })).toEqual(failure('invalid'));
+      });
+    });
+  });
+}
+
+/**
+ * An `ok` match whose `line` can go straight into a `RouteLine` (2 to
+ * `ROUTE_LINE_POINTS_MAX` positions, each in range), whose `streetNames` name
+ * each street once, and whose `lengthM` is above 0.
+ */
+function expectUsableMatch(answer: Result<StreetMatch, MatchErrorCode>): void {
+  if (!answer.ok) throw new Error(`expected a match, got ${answer.code}: ${answer.message}`);
+  const { line, streetNames, lengthM } = answer.value;
+  expect(line.length).toBeGreaterThanOrEqual(2);
+  expect(line.length).toBeLessThanOrEqual(ROUTE_LINE_POINTS_MAX);
+  expect(line.every(isLonLat)).toBe(true);
+  expect(new Set(streetNames).size).toBe(streetNames.length);
+  expect(lengthM).toBeGreaterThan(0);
+}

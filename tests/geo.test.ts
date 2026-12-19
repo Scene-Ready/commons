@@ -14,6 +14,9 @@ import {
   isJobKey,
   type JobRequest,
   type JobResultsPage,
+  type LonLat,
+  type MatchErrorCode,
+  type MatchStreetRequest,
   type Outcome,
   type Result,
   type ReverseGeocodeRequest,
@@ -21,6 +24,7 @@ import {
   type RouteErrorCode,
   type RouteRequest,
   type RouteResult,
+  type StreetMatch,
 } from '../src/geo/index.js';
 import { createFakeGeo } from '../src/geo/testing.js';
 
@@ -131,6 +135,22 @@ describe('geo routing', () => {
     expectTypeOf<GeoRouting['route']>().parameter(0).toEqualTypeOf<RouteRequest>();
     expectTypeOf<GeoRouting['route']>().returns.toEqualTypeOf<
       Promise<Result<RouteResult, RouteErrorCode>>
+    >();
+  });
+
+  it('answers matchStreet with its own codes, the line ready for an anchor or avoid', () => {
+    expectTypeOf<GeoRouting['matchStreet']>().parameter(0).toEqualTypeOf<MatchStreetRequest>();
+    expectTypeOf<MatchStreetRequest['points']>().toEqualTypeOf<LonLat[]>();
+    expectTypeOf<GeoRouting['matchStreet']>().returns.toEqualTypeOf<
+      Promise<Result<StreetMatch, MatchErrorCode>>
+    >();
+    expectTypeOf<StreetMatch>().toEqualTypeOf<{
+      line: LonLat[];
+      streetNames: string[];
+      lengthM: number;
+    }>();
+    expectTypeOf<MatchErrorCode>().toEqualTypeOf<
+      'no_app' | 'invalid' | 'out_of_coverage' | 'no_match' | 'unavailable'
     >();
   });
 
