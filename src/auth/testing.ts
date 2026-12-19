@@ -17,7 +17,9 @@ import {
   type NotificationsDirectory,
   ORG_NAMES_LIMIT,
   type OrgMember,
+  type OrgProfile,
   type OrgSummary,
+  type RigPrepDirectory,
 } from './index.js';
 
 /** The users and orgs a `Directory` under test must hold, however it was seeded. */
@@ -363,6 +365,51 @@ export function feedbackDirectoryContract(
           }),
         ),
       ).toBe('rejected');
+    });
+  });
+}
+
+/** The Organizations a `RigPrepDirectory` under test must hold, however it was seeded. */
+export interface RigPrepDirectoryFixture {
+  directory: RigPrepDirectory;
+  /** An org marked internal (`testing` or `demo`), as `orgProfile` answers it. */
+  internalOrg: OrgProfile;
+  /** A customer org, not marked internal, as `orgProfile` answers it. */
+  customerOrg: OrgProfile;
+  /** auth knows no such org. */
+  unknownOrgId: string;
+}
+
+/**
+ * Registers a `describe` block that checks `rigprep`'s method,
+ * `orgProfile()`, against the fixture `setup` returns. `setup` runs before each test.
+ */
+export function rigPrepDirectoryContract(
+  name: string,
+  setup: () => Promise<RigPrepDirectoryFixture>,
+): void {
+  describe(`${name} keeps the rigprep Directory contract`, () => {
+    let fixture: RigPrepDirectoryFixture;
+    beforeEach(async () => {
+      fixture = await setup();
+    });
+
+    it('answers an internal org’s profile with its marker', async () => {
+      expect(fixture.internalOrg.internal).not.toBeNull();
+      expect(await fixture.directory.orgProfile(fixture.internalOrg.id)).toEqual(
+        fixture.internalOrg,
+      );
+    });
+
+    it('answers a customer org’s profile with a null marker', async () => {
+      expect(fixture.customerOrg.internal).toBeNull();
+      expect(await fixture.directory.orgProfile(fixture.customerOrg.id)).toEqual(
+        fixture.customerOrg,
+      );
+    });
+
+    it('answers null for an org it doesn’t know', async () => {
+      expect(await fixture.directory.orgProfile(fixture.unknownOrgId)).toBeNull();
     });
   });
 }
