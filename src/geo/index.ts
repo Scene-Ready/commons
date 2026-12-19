@@ -1,9 +1,10 @@
 /**
  * The geo Worker as an App sees it over its `GEO` service binding: geocoding
- * through geo's `Geo` entrypoint, so the Geocodio key lives in one place.
+ * through geo's `Geo` entrypoint, so the Geocodio key lives in one place, and
+ * apparatus routing (`GeoRouting`).
  * Copied from `Scene-Ready/geo` `src/types.ts`; the contract is geo's
- * `docs/api.md`. Types, the batch and job caps and `isJobKey`: nothing here
- * calls geo.
+ * `docs/api.md`. Types, the batch, job and route limits and `isJobKey`:
+ * nothing here calls geo.
  * How to bind it, with the App's key in `props`, is in the README.
  */
 
@@ -15,8 +16,14 @@
  */
 export type ErrorCode = 'no_app' | 'invalid' | 'not_found' | 'unavailable';
 
-/** Every `Geo` call resolves to one of these and never throws for a bad lookup. `message` is for logs, never for end users. */
-export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; message: string };
+/**
+ * Every `Geo` call resolves to one of these and never throws for a bad lookup.
+ * `message` is for logs, never for end users. `C` is the call's error codes:
+ * `ErrorCode` unless the call says otherwise (`route` answers `RouteErrorCode`).
+ */
+export type Result<T, C extends string = ErrorCode> =
+  | { ok: true; value: T }
+  | { ok: false; code: C; message: string };
 
 /** Address → coordinates. */
 export interface GeocodeRequest {
@@ -173,4 +180,151 @@ export interface GeoJobs {
    * whole call while the job is still running; `invalid` for a bad cursor.
    */
   jobResults(id: string, cursor?: string | null): Promise<Result<JobResultsPage>>;
+}
+
+/**
+ * Why a route failed. Its own set, so adding a routing code never breaks an
+ * exhaustive `switch` over `ErrorCode`.
+ *
+ * - `no_app`: the binding has no `props.app`.
+ * - `invalid`: the request is malformed: a coordinate out of range, an unknown
+ *   `side`, a factor out of its range, a line or ring with too few points, or
+ *   one of the `ROUTE_*` limits exceeded.
+ * - `out_of_coverage`: an end lies outside every routing shard's local-street
+ *   area. Geo checks this before routing, because the router answers wrongly
+ *   there without an error.
+ * - `no_route`: both ends are covered but no route joins them: an end snaps to
+ *   no road, or closures or the apparatus's limits cut it off.
+ * - `unavailable`: the router is down; retry later.
+ *
+ * `not_found` doesn't apply to routes.
+ */
+export type RouteErrorCode = 'no_app' | 'invalid' | 'unavailable' | 'out_of_coverage' | 'no_route';
+
+/** A position in a line, ring or shape: `[longitude, latitude]`, WGS 84, GeoJSON order. */
+export type LonLat = [longitude: number, latitude: number];
+
+/**
+ * Which side of the apparatus the destination should be on as it arrives.
+ * `driver`: the left, in the US; `passenger`: the right; `either`: no
+ * preference.
+ */
+export type RouteSide = 'driver' | 'passenger' | 'either';
+
+/**
+ * The side the destination was actually on as the route arrived: `driver`,
+ * `passenger`, or `ahead` when it lies straight ahead.
+ */
+export type ArrivalSide = 'driver' | 'passenger' | 'ahead';
+
+/** An apparatus's size, for truck costing: metres and metric tonnes, each above 0. */
+export interface Apparatus {
+  heightM: number;
+  widthM: number;
+  lengthM: number;
+  weightT: number;
+}
+
+/**
+ * A street to favour (an anchor) or penalise (an avoid), traced as a line of
+ * 2 to `ROUTE_LINE_POINTS_MAX` positions. `factor` scales the cost of the
+ * streets the line follows: for an anchor at least 0.1 and below 1 (default
+ * 0.5), for an avoid above 1 and at most 10 (default 3).
+ */
+export interface RouteLine {
+  line: LonLat[];
+  factor?: number;
+}
+
+/**
+ * The most anchor and avoid lines one route takes, the two counted together.
+ * Geo answers more `invalid` without routing.
+ */
+export const ROUTE_LINES_MAX = 200;
+
+/** The most positions in one anchor or avoid line; more is `invalid`. */
+export const ROUTE_LINE_POINTS_MAX = 1000;
+
+/** The most closures one route takes; more is `invalid`. */
+export const ROUTE_CLOSURES_MAX = 50;
+
+/** The most positions in one closure's ring; more is `invalid`. */
+export const ROUTE_CLOSURE_POINTS_MAX = 500;
+
+/**
+ * A route from `origin` to `destination` for one apparatus.
+ *
+ * Anchors, avoids, closures and apparatus sizes are the calling App's data:
+ * it stores them and sends them on every call. Geo stores none of them.
+ */
+export interface RouteRequest {
+  /** Where the apparatus leaves from. WGS 84, as `GeocodeResult`. */
+  origin: { latitude: number; longitude: number };
+  /** Where it's going. WGS 84, as `GeocodeResult`. */
+  destination: { latitude: number; longitude: number };
+  /**
+   * The side to arrive on; default `either`. A request, not a constraint: the
+   * route answers the side it achieved in `arrivalSide`. Send it whatever
+   * the destination's geocode accuracy.
+   */
+  side?: RouteSide;
+  /**
+   * The apparatus's size. Omitted: no height, width, length or weight limits
+   * apply (car costing). Given: they do (truck costing).
+   */
+  apparatus?: Apparatus;
+  /** Streets to favour, such as a department's preferred routes. */
+  anchors?: RouteLine[];
+  /** Streets to penalise, such as a narrow lane or a school zone. */
+  avoids?: RouteLine[];
+  /**
+   * Areas the route must not enter, such as a closed bridge: each an outer
+   * ring of 3 to `ROUTE_CLOSURE_POINTS_MAX` positions, with no holes. Closing
+   * the ring (repeating the first position) is optional.
+   */
+  closures?: LonLat[][];
+}
+
+/**
+ * One step of the turn list. `durationS` is a drive time, as for the route.
+ * `beginShapeIndex` and `endShapeIndex` index the route's `shape`, to draw
+ * or highlight the step.
+ */
+export interface RouteManeuver {
+  /** The step in words, e.g. "Turn left onto Main Street." */
+  instruction: string;
+  /** The streets the step follows; empty for an unnamed road. */
+  streetNames: string[];
+  distanceM: number;
+  durationS: number;
+  beginShapeIndex: number;
+  endShapeIndex: number;
+}
+
+/**
+ * A route. `durationS`, here and on each maneuver, assumes normal driving,
+ * with no lights-and-siren adjustment: a drive time, not a response time.
+ */
+export interface RouteResult {
+  distanceM: number;
+  durationS: number;
+  /** The route's line, origin to destination, for the map. */
+  shape: LonLat[];
+  maneuvers: RouteManeuver[];
+  /**
+   * The side actually achieved, reported on every route, even with no `side`
+   * requested. It differing from the requested `side` is an `ok` route, never
+   * an error: say so in the UI. One-way streets, a destination within 5 m of
+   * the street's centreline and intersections all defeat the request.
+   */
+  arrivalSide: ArrivalSide;
+}
+
+/**
+ * The routing half of the `GEO` binding: type `env.GEO` as
+ * `GeoBinding & GeoRouting` to use it.
+ */
+export interface GeoRouting {
+  /** A route for one apparatus, with the codes in `RouteErrorCode`. */
+  route(request: RouteRequest): Promise<Result<RouteResult, RouteErrorCode>>;
 }

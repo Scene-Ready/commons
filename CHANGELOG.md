@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.50.0 — 2026-12-19
+
+- `geo`: apparatus routing, `GeoRouting.route(request)` (commons#87, home#61). Type `env.GEO` as `GeoBinding & GeoRouting` to use it; geo implements it next (geo#38). New types `RouteRequest` (origin, destination, `side`, `apparatus`, `anchors`, `avoids`, `closures`), `RouteResult` (`distanceM`, `durationS`, `shape` as `[lon, lat]` positions, `maneuvers`, `arrivalSide`), `RouteManeuver`, `RouteLine`, `Apparatus`, `LonLat`, `RouteSide`, `ArrivalSide` and `RouteErrorCode` (`no_app`, `invalid`, `unavailable`, `out_of_coverage`, `no_route`), and the limits `ROUTE_LINES_MAX` (200), `ROUTE_LINE_POINTS_MAX` (1000), `ROUTE_CLOSURES_MAX` (50) and `ROUTE_CLOSURE_POINTS_MAX` (500). `Result` gains an optional second type parameter, its error codes, defaulting to `ErrorCode`, so every existing `Result<T>` is unchanged; `ErrorCode` itself is unchanged, so an exhaustive `switch` over it still compiles. Not breaking.
+- `geo/testing`: `createFakeGeo` routes. It checks a route request as geo does, answers a route you place with `placeRoute(origin, destination, result)`, `no_route` for any other, and `out_of_coverage` for an end you mark with `outOfCoverage(point)`; `unavailable()` and `down()` cover `route` too, and `calls` records it. New `geoRoutingContract(name, setup)`, the routing suite, with `GeoRoutingFixture`; `geoContract` is unchanged.
+
 ## 0.49.0 — 2026-12-18
 
 - `auth`: **Breaking** for code that implements `Directory` itself, such as a test double: `orgProfile(organizationId)`, in the new `RigPrepDirectory`, for RigPrep's Demo org seed guard (rigprep-sim#471, home#80). It answers `{ id, name, slug, internal }` (new type `OrgProfile`), `internal` being auth's marker, `'testing' | 'demo'`, or `null` for a customer org; `null` for an org auth doesn't know. RigPrep's Worker has no client secret, so it can't mint the `org:read` token the M2M org read needs. auth allows it to `rigprep` only. A caller that only types its binding, or implements only `NotificationsDirectory` or `FeedbackDirectory`, changes nothing.

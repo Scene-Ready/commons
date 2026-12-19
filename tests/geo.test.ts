@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
+  type ErrorCode,
   GEO_BATCH_MAX,
   GEO_JOB_MAX,
   type GeoBinding,
@@ -9,6 +10,7 @@ import {
   type GeocodeRequest,
   type GeocodeResult,
   type GeoJobs,
+  type GeoRouting,
   isJobKey,
   type JobRequest,
   type JobResultsPage,
@@ -16,7 +18,11 @@ import {
   type Result,
   type ReverseGeocodeRequest,
   type ReverseManyRequest,
+  type RouteErrorCode,
+  type RouteRequest,
+  type RouteResult,
 } from '../src/geo/index.js';
+import { createFakeGeo } from '../src/geo/testing.js';
 
 // Mostly types: those checks run at typecheck, so `npm run typecheck` is the real test.
 
@@ -114,5 +120,31 @@ describe('geo jobs', () => {
     for (const key of ['a', 'import-2026_12', 'x'.repeat(64)]) expect(isJobKey(key)).toBe(true);
     for (const key of ['', 'x'.repeat(65), 'has space', 'slash/key', 'ünï', 7, null])
       expect(isJobKey(key)).toBe(false);
+  });
+});
+
+describe('geo routing', () => {
+  it('keeps Result<T> on the shared ErrorCode, and answers route with its own codes', () => {
+    expectTypeOf<
+      Extract<Result<GeocodeResult>, { ok: false }>['code']
+    >().toEqualTypeOf<ErrorCode>();
+    expectTypeOf<GeoRouting['route']>().parameter(0).toEqualTypeOf<RouteRequest>();
+    expectTypeOf<GeoRouting['route']>().returns.toEqualTypeOf<
+      Promise<Result<RouteResult, RouteErrorCode>>
+    >();
+  });
+
+  it('types the fake as the whole GEO binding, geocoding and routing', () => {
+    expectTypeOf(createFakeGeo()).toExtend<GeoBinding & GeoRouting>();
+  });
+
+  it('types an object with route as the routing half of GEO', () => {
+    const GEO = {
+      route: async ({ side }: RouteRequest): Promise<Result<RouteResult, RouteErrorCode>> =>
+        side === 'driver'
+          ? { ok: false, code: 'out_of_coverage', message: 'outside every shard' }
+          : { ok: false, code: 'no_route', message: 'cut off' },
+    };
+    expectTypeOf(GEO).toExtend<GeoRouting>();
   });
 });

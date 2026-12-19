@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding over geo and a fake of it, weather and alerts over conditions, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding and apparatus routing over geo and a fake of it, weather and alerts over conditions, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Runs in           |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -20,8 +20,8 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/analytics/worker`      | Group-only Analytics events from a Worker (home ADR 0004): `captureForOrganization` sends an event with no person behind it, attached to the `organization` group, straight to PostHog US. Always resolves; sends nothing without a key                                                                                                                                                                                                                                                                                                                                                                                                                | Workers, browsers |
 | `@scene-ready/commons/feedback`              | Feedback from an app's backend to the feedback Worker over `FEEDBACK`: `submitFeedback`, which adds the user agent, Worker version and the app's org snapshot; `encodeFeedbackForm` and `decodeFeedbackForm` for the browser-to-app form; the submission and result types, `FEEDBACK_MESSAGE_MAX_LENGTH` and the file limits (`FEEDBACK_MAX_FILES`, `FEEDBACK_MAX_FILE_BYTES`, `FEEDBACK_FILE_TYPES`)                                                                                                                                                                                                                                                  | anywhere          |
 | `@scene-ready/commons/feedback/react`        | `<FeedbackDialog>`, the in-app "Send feedback" form as a modal dialog: builds the form with `encodeFeedbackForm` and hands it to the app's `onSubmit`. Styled with design-system component classes and Tailwind utilities (design-system v0.17.0+): the app adds it to Tailwind's `@source`                                                                                                                                                                                                                                                                                                                                                            | browser, SSR      |
-| `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), `GeoJobs` (`startJob`, `job`, `jobResults`) for bulk lookups, the request, result (`GeocodeBatch` for a batch, `GeocodeJob` for a job) and error types, `GEO_BATCH_MAX`, `GEO_JOB_MAX` and `isJobKey`                                                                                                                                                                                                                                                                                                                                     | anywhere          |
-| `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, and records its calls; `geoContract`, the `Geo` contract as a Vitest suite that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                                                                                                                                                               | anywhere          |
+| `@scene-ready/commons/geo`                   | The geo Worker as apps see it over `GEO`: `GeoBinding` (`geocode`, `reverse`, `geocodeMany`, `reverseMany`), `GeoJobs` (`startJob`, `job`, `jobResults`) for bulk lookups, `GeoRouting` (`route`) for apparatus routes, the request, result (`GeocodeBatch` for a batch, `GeocodeJob` for a job, `RouteResult` for a route) and error types (`RouteErrorCode` for routes), `GEO_BATCH_MAX`, `GEO_JOB_MAX`, the `ROUTE_*` limits and `isJobKey`                                                                                                                                                                                                                                                                                                                                     | anywhere          |
+| `@scene-ready/commons/geo/testing`           | For tests only: `createFakeGeo`, a fake `GEO` binding that checks requests as geo does, answers the places you give it and `not_found` for any other, answers `invalid` or `unavailable` on demand, routes between the ends you place, and records its calls; `geoContract` and `geoRoutingContract`, the `Geo` contract as Vitest suites that geo runs against its real entrypoint. Needs `vitest`                                                                                                                                                                                                                                                                                                               | anywhere          |
 | `@scene-ready/commons/conditions`            | The conditions Worker as apps see it over `CONDITIONS`: `ConditionsBinding` (`register`, `renew`, `remove`, `get`, `snapshot`, `alert`), `RegisterInput`, the `Conditions` and `Snapshot` it answers with their feed, alert and astronomy types, `FEEDS`, `REFRESH_CLASSES` and `SEVERITIES`, the `Sky` on each reading with `SKIES` and `skyIcon`, and the alert events: `ALERT_EVENT_TYPES` and the `AlertEventData` they carry                                                                                                                                                                                                                                                                            | anywhere          |
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`, `orgNames`, `orgAdmins`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `RigPrepDirectory` (`orgProfile`), `Directory` (all three), `Contact`, `OrgAdmins`, `OrgProfile`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`, `ORG_NAMES_LIMIT`                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods), `feedbackDirectoryContract` (feedback's) and `rigPrepDirectoryContract` (rigprep's), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                                                                                                                                                                | anywhere          |
@@ -358,6 +358,31 @@ Each item answers with `geocodeMany`'s codes; geo retries its provider for a whi
 
 Every call resolves to `{ ok: true, value }` or `{ ok: false, code, message }` and never throws for a bad lookup. Treat `unavailable` as "try later": geocoding never blocks saving a record. `message` is for logs, never for users. The contract is geo's [`docs/api.md`](https://github.com/Scene-Ready/geo/blob/main/docs/api.md).
 
+### Route an apparatus
+
+For a route, type the binding `GeoBinding & GeoRouting`. Send the department's anchors, avoids, closures and the apparatus's size on every call: they're your App's data, and geo stores none of them.
+
+```ts
+import type { GeoBinding, GeoRouting } from '@scene-ready/commons/geo';
+
+const geo = env.GEO as GeoBinding & GeoRouting;
+const route = await geo.route({
+  origin: station, // { latitude, longitude }
+  destination: incident,
+  side: 'driver',
+  apparatus: { heightM: 3.5, widthM: 2.6, lengthM: 12, weightT: 30 }, // omit for a car
+  anchors: [{ line: preferredRoute }], // [longitude, latitude][]; factor in [0.1, 1), default 0.5
+  avoids: [{ line: schoolZone, factor: 5 }], // factor in (1, 10], default 3
+  closures: [closedBridgeRing], // outer rings: the route never enters them
+});
+if (route.ok) {
+  draw(route.value.shape); // [longitude, latitude][]
+  if (route.value.arrivalSide !== 'driver') warn('Arrives with the scene on the passenger side');
+}
+```
+
+`arrivalSide` is the side the route actually arrives on. A different side from the one you asked for is still an `ok` route, never an error: one-way streets, intersections and a destination within 5 m of the centreline all defeat the request, so say so in the UI. `durationS` is a drive time at normal speeds, not a response time. A route fails with its own codes, `RouteErrorCode`: `invalid` for a malformed request or one over the `ROUTE_*` limits, `out_of_coverage` for an end outside geo's routing area, `no_route` when nothing joins the ends (an end off the road network, or closures or the apparatus's size cut it off), and `unavailable` to retry later.
+
 ### Read conditions
 
 Weather, NWS alerts and sun times for a place come from conditions' `Conditions` entrypoint, which fetches each feed once per place and serves reads from its cache. You register a conditions subscription per place (not a Hub Subscription). Bind it in each environment, naming your app in `props`; without `props.app` every call answers `no_app`:
@@ -447,6 +472,21 @@ geoContract('my Geo double', async () => ({
 ```
 
 Any other address or point must answer `not_found`.
+
+For routes, `placeRoute(origin, destination, result)` makes `route` answer `result` between those ends, whatever the other options; any other route is `no_route`, and `outOfCoverage(point)` makes a route with that end answer `out_of_coverage`. The fake checks a route request as geo does, so a bad one is `invalid`. `geoRoutingContract` checks routing, against its own fixture:
+
+```ts
+import { geoRoutingContract } from '@scene-ready/commons/geo/testing';
+
+geoRoutingContract('my Geo double', async () => ({
+  geo: myDouble, // its router up
+  unavailable: myDownDouble, // its router down
+  known: { request: stationToScene, result: stationToSceneRoute },
+  outOfCoverage: { latitude: 41.2565, longitude: -95.9345 }, // either end there: out_of_coverage
+  noRoute: { origin: station, destination: cutOff }, // both ends covered: no_route
+  oneWay: { origin: station, destination: oneWayStreet, side: 'driver' }, // arrives passenger side
+}));
+```
 
 ### Test against Notify
 
