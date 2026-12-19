@@ -248,16 +248,10 @@ export function createFakeGeo(): FakeGeo {
     },
     async matchStreet(request) {
       record({ method: 'matchStreet', request });
-      const points = request?.points;
-      if (!positions(points, 2, ROUTE_LINE_POINTS_MAX) || !points.every(isLonLat)) {
-        return fail(
-          'invalid',
-          `points must be 2–${ROUTE_LINE_POINTS_MAX} [longitude, latitude] positions`,
-        );
-      }
-      if (
-        points.some(([longitude, latitude]) => uncovered.has(pointKey({ latitude, longitude })))
-      ) {
+      const checked = checkMatch(request);
+      if (!checked.ok) return checked;
+      const points = checked.value;
+      if (points.some((position) => uncovered.has(lonLatKey(position)))) {
         return fail('out_of_coverage', 'a point lies outside every routing shard');
       }
       if (provider === 'unavailable') return fail('unavailable', 'the router is down');
@@ -349,6 +343,18 @@ function routeFault(request: RouteRequest): string | null {
   return null;
 }
 
+/** The points, or `invalid`, as geo checks a street-match request. */
+function checkMatch(request: MatchStreetRequest): Result<LonLat[], MatchErrorCode> {
+  const points = request?.points;
+  if (!positions(points, 2, ROUTE_LINE_POINTS_MAX) || !points.every(isLonLat)) {
+    return fail(
+      'invalid',
+      `points must be 2–${ROUTE_LINE_POINTS_MAX} [longitude, latitude] positions`,
+    );
+  }
+  return { ok: true, value: points };
+}
+
 /** What's wrong with an anchor or avoid, or `null`. `factorOk` is its kind's factor range. */
 function lineFaultOf(line: RouteLine, factorOk: (factor: number) => boolean): string | null {
   if (!positions(line?.line, 2, ROUTE_LINE_POINTS_MAX) || !line.line.every(isLonLat)) {
@@ -392,6 +398,11 @@ function inRange(value: unknown, limit: number): value is number {
 
 function pointKey({ latitude, longitude }: ReverseGeocodeRequest): string {
   return `${latitude},${longitude}`;
+}
+
+/** A position's key in the same form as `pointKey`'s, so either finds what the other stored. */
+function lonLatKey([longitude, latitude]: LonLat): string {
+  return pointKey({ latitude, longitude });
 }
 
 function routeKey(
