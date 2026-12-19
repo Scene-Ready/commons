@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.49.0 — 2026-12-18
+
+- `auth`: **Breaking** for code that implements `Directory` itself, such as a test double: `orgProfile(organizationId)`, in the new `RigPrepDirectory`, for RigPrep's Demo org seed guard (rigprep-sim#471, home#80). It answers `{ id, name, slug, internal }` (new type `OrgProfile`), `internal` being auth's marker, `'testing' | 'demo'`, or `null` for a customer org; `null` for an org auth doesn't know. RigPrep's Worker has no client secret, so it can't mint the `org:read` token the M2M org read needs. auth allows it to `rigprep` only. A caller that only types its binding, or implements only `NotificationsDirectory` or `FeedbackDirectory`, changes nothing.
+- `auth/testing`: `rigPrepDirectoryContract`, `orgProfile`'s suite, with `RigPrepDirectoryFixture`: an internal org, a customer org and an unknown org id.
+
 ## 0.48.0 — 2026-12-18
 
 - `conditions`: a structured sky condition for weather glyphs (commons#136, conditions#18). New type `Sky`, a closed set listed in `SKIES`: `clear`, `partly-cloudy`, `cloudy`, `fog`, `haze` (smoke and dust too), `drizzle`, `rain`, `freezing` (sleet, freezing rain, ice pellets), `snow`, `thunderstorm` (hail too), `tornado` and `wind`. `Observation` and `ForecastHour` gain `sky: Sky | null` and `isDay: boolean | null`. New `skyIcon(sky, isDay)` answers a `SkyGlyph`, `{ icon, label }`: a Lucide icon name (new type `SkyIconName`, kebab-case, as `lucide-static` and `DynamicIcon` name them) and a label, with a moon for a clear or partly cloudy night and a null `isDay` counted as day. **Breaking** for code that builds an `Observation` or `ForecastHour` itself, such as conditions or a test double; an App that only reads them changes nothing. conditions fills the fields in next (conditions#19).

@@ -6,10 +6,16 @@ import {
   type NotificationsDirectory,
   ORG_NAMES_LIMIT,
   type OrgMember,
+  type OrgProfile,
   type OrgSummary,
+  type RigPrepDirectory,
   SEARCH_ORGS_LIMIT,
 } from '../src/auth/index.js';
-import { directoryContract, feedbackDirectoryContract } from '../src/auth/testing.js';
+import {
+  directoryContract,
+  feedbackDirectoryContract,
+  rigPrepDirectoryContract,
+} from '../src/auth/testing.js';
 
 const reyes: Contact = { email: 'Reyes@BooneFire.org', emailVerified: true, active: true };
 const contacts: Record<string, Contact> = {
@@ -153,4 +159,24 @@ feedbackDirectoryContract('An in-memory FeedbackDirectory', async () => ({
   unverifiedEmail: 'new@amesfire.org',
   unknownEmail: 'ghost@amesfire.org',
   unknownUserId: 'usr_ghost',
+}));
+
+const demo: OrgProfile = {
+  id: 'org_demo',
+  name: 'Demo Fire Department',
+  slug: 'demo',
+  internal: 'demo',
+};
+const customer: OrgProfile = { id: 'org_boone', name: 'Boone Fire', slug: 'boone', internal: null };
+const profiles = [demo, customer];
+
+const rigPrepDirectory: RigPrepDirectory = {
+  orgProfile: async (organizationId) => profiles.find((o) => o.id === organizationId) ?? null,
+};
+
+rigPrepDirectoryContract('An in-memory RigPrepDirectory', async () => ({
+  directory: rigPrepDirectory,
+  internalOrg: demo,
+  customerOrg: customer,
+  unknownOrgId: 'org_ghost',
 }));

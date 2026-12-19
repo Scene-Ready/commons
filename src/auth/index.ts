@@ -4,8 +4,10 @@
  * on the binding and allows each method to its own Apps (auth ADR 0010):
  * `notifications` may call `contact`, `isMember`, `orgNames` and `orgAdmins`;
  * `feedback` may call `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and
- * `existing`. Any other call is refused.
+ * `existing`; `rigprep` may call `orgProfile`. Any other call is refused.
  */
+
+import type { InternalOrgKind } from '../oidc/claims.js';
 
 /** What auth knows about reaching a user by email. */
 export interface Contact {
@@ -131,5 +133,27 @@ export interface FeedbackDirectory {
   existing(ids: DirectoryIds): Promise<DirectoryIds>;
 }
 
+/**
+ * An Organization as `orgProfile` answers: the fields of auth's M2M org read
+ * an App with no client secret, such as RigPrep's, can't mint a token for.
+ */
+export interface OrgProfile {
+  id: string;
+  name: string;
+  slug: string;
+  /** auth's marker for an Organization Scene Ready runs itself; `null` for a customer's. */
+  internal: InternalOrgKind | null;
+}
+
+/** The methods `rigprep` may call. */
+export interface RigPrepDirectory {
+  /**
+   * The Organization's profile, such as for the Demo org seed's guard
+   * (home#80), which resets only the org marked `demo` with the slug `demo`.
+   * `null` when auth knows no such org.
+   */
+  orgProfile(organizationId: string): Promise<OrgProfile | null>;
+}
+
 /** auth's `Directory` entrypoint: every method, whoever may call it. */
-export interface Directory extends NotificationsDirectory, FeedbackDirectory {}
+export interface Directory extends NotificationsDirectory, FeedbackDirectory, RigPrepDirectory {}
