@@ -192,7 +192,7 @@ export interface GeoJobs {
  *   one of the `ROUTE_*` limits exceeded.
  * - `out_of_coverage`: an end lies outside every routing shard's local-street
  *   area. Geo checks this before routing, because the router answers wrongly
- *   there without an error.
+ *   there without an error, so it answers this even while the router is down.
  * - `no_route`: both ends are covered but no route joins them: an end snaps to
  *   no road, or closures or the apparatus's limits cut it off.
  * - `unavailable`: the router is down; retry later.
@@ -279,8 +279,9 @@ export interface RouteRequest {
   avoids?: RouteLine[];
   /**
    * Areas the route must not enter, such as a closed bridge: each an outer
-   * ring of 3 to `ROUTE_CLOSURE_POINTS_MAX` positions, with no holes. Closing
-   * the ring (repeating the first position) is optional.
+   * ring of 3 to `ROUTE_CLOSURE_POINTS_MAX` positions, at least 3 of them
+   * distinct, with no holes. Closing the ring (repeating the first position)
+   * is optional.
    */
   closures?: LonLat[][];
 }

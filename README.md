@@ -480,7 +480,7 @@ import { geoRoutingContract } from '@scene-ready/commons/geo/testing';
 
 geoRoutingContract('my Geo double', async () => ({
   geo: myDouble, // its router up
-  unavailable: myDownDouble, // its router down
+  unavailable: myDownDouble, // its router down, still knowing its coverage
   known: { request: stationToScene, result: stationToSceneRoute },
   outOfCoverage: { latitude: 41.2565, longitude: -95.9345 }, // either end there: out_of_coverage
   noRoute: { origin: station, destination: cutOff }, // both ends covered: no_route

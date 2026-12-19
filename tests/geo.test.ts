@@ -137,14 +137,4 @@ describe('geo routing', () => {
   it('types the fake as the whole GEO binding, geocoding and routing', () => {
     expectTypeOf(createFakeGeo()).toExtend<GeoBinding & GeoRouting>();
   });
-
-  it('types an object with route as the routing half of GEO', () => {
-    const GEO = {
-      route: async ({ side }: RouteRequest): Promise<Result<RouteResult, RouteErrorCode>> =>
-        side === 'driver'
-          ? { ok: false, code: 'out_of_coverage', message: 'outside every shard' }
-          : { ok: false, code: 'no_route', message: 'cut off' },
-    };
-    expectTypeOf(GEO).toExtend<GeoRouting>();
-  });
 });

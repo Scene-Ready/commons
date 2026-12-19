@@ -1,9 +1,10 @@
 /**
  * `@scene-ready/commons/geo/testing`: a fake of geo's `Geo` entrypoint, for
  * apps' tests, and the `Geo` contract (geo's `docs/api.md`) as two Vitest
- * suites: `geoContract` for geocoding and `geoRoutingContract` for routes. Pass the fake where the app would use its `GEO` binding; geo runs the
- * suite against its real entrypoint, and commons against the fake, so the two
- * can't drift.
+ * suites: `geoContract` for geocoding and `geoRoutingContract` for routes.
+ * Pass the fake where the app would use its `GEO` binding; geo runs the suites
+ * against its real entrypoint, and commons against the fake, so the two can't
+ * drift.
  *
  * Needs `vitest` (an optional peer dependency). Not part of the production
  * export: nothing in `geo` imports it.
@@ -33,6 +34,7 @@ import {
   type RouteLine,
   type RouteRequest,
   type RouteResult,
+  type RouteSide,
 } from './index.js';
 
 /** One call the fake got, with the request as it came. */
@@ -75,7 +77,8 @@ export interface FakeGeo extends GeoBinding, GeoRouting {
   nothingNear(point: ReverseGeocodeRequest): this;
   /**
    * Every later lookup or route that passes the checks answers `unavailable`,
-   * as when geo's provider or router is down.
+   * as when geo's provider or router is down. A route with an end outside
+   * coverage still answers `out_of_coverage`: geo checks that first.
    */
   unavailable(): this;
   /**
@@ -213,10 +216,10 @@ export function createFakeGeo(): FakeGeo {
       record({ method: 'route', request });
       const checked = checkRoute(request);
       if (!checked.ok) return checked;
-      if (provider === 'unavailable') return fail('unavailable', 'the router is down');
       if (uncovered.has(pointKey(request.origin)) || uncovered.has(pointKey(request.destination))) {
         return fail('out_of_coverage', 'an end lies outside every routing shard');
       }
+      if (provider === 'unavailable') return fail('unavailable', 'the router is down');
       const found = routes.get(routeKey(request.origin, request.destination));
       return found ? { ok: true, value: found } : fail('no_route', 'no route joins the ends');
     },
@@ -269,7 +272,7 @@ function routeFault(request: RouteRequest): string | null {
   if (!checkPoint(destination).ok) {
     return 'destination must be a latitude within ±90 and a longitude within ±180';
   }
-  if (side !== undefined && !SIDES.includes(side))
+  if (side !== undefined && !SIDES.includes(side as RouteSide))
     return 'side must be driver, passenger or either';
   if (apparatus !== undefined && !isApparatus(apparatus)) {
     return 'apparatus needs heightM, widthM, lengthM and weightT, each a number above 0';
@@ -295,9 +298,11 @@ function routeFault(request: RouteRequest): string | null {
       return `a route takes at most ${ROUTE_CLOSURES_MAX} closures`;
     }
     const ringOk = (ring: unknown) =>
-      positions(ring, 3, ROUTE_CLOSURE_POINTS_MAX) && (ring as unknown[]).every(isLonLat);
+      positions(ring, 3, ROUTE_CLOSURE_POINTS_MAX) &&
+      ring.every(isLonLat) &&
+      new Set(ring.map((position) => `${position}`)).size >= 3;
     if (!closures.every(ringOk)) {
-      return `each closure must be a ring of 3–${ROUTE_CLOSURE_POINTS_MAX} [longitude, latitude] positions`;
+      return `each closure must be a ring of 3–${ROUTE_CLOSURE_POINTS_MAX} [longitude, latitude] positions, 3 of them distinct`;
     }
   }
   return null;
@@ -338,7 +343,7 @@ function isApparatus(apparatus: unknown): apparatus is Apparatus {
   });
 }
 
-const SIDES: readonly unknown[] = ['driver', 'passenger', 'either'];
+const SIDES: readonly RouteSide[] = ['driver', 'passenger', 'either'];
 
 function inRange(value: unknown, limit: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
@@ -615,7 +620,10 @@ function failure(code: ErrorCode | RouteErrorCode) {
 export interface GeoRoutingFixture {
   /** Bound with a `props.app`, its router up. */
   geo: GeoRouting;
-  /** Bound with a `props.app`, its router down: every route it would compute answers `unavailable`. */
+  /**
+   * Bound with a `props.app`, its router down: every route it would compute
+   * answers `unavailable`. It still knows `outOfCoverage` is outside coverage.
+   */
   unavailable: GeoRouting;
   /** A request the router answers, and the route it answers. */
   known: { request: RouteRequest; result: RouteResult };
@@ -683,7 +691,7 @@ export function geoRoutingContract(name: string, setup: () => Promise<GeoRouting
       function line(points = 2): LonLat[] {
         const { origin, destination } = fixture.known.request;
         return Array.from({ length: points }, (_, i) => {
-          const t = i / (points - 1);
+          const t = points === 1 ? 0 : i / (points - 1);
           return [
             origin.longitude + (destination.longitude - origin.longitude) * t,
             origin.latitude + (destination.latitude - origin.latitude) * t,
@@ -767,6 +775,10 @@ export function geoRoutingContract(name: string, setup: () => Promise<GeoRouting
         ['an avoid factor over 10', () => ({ avoids: [{ line: line(), factor: 10.01 }] })],
         ['a factor that isn’t a number', () => ({ avoids: [{ line: line(), factor: '3' }] })],
         ['a closure of 2 positions', () => ({ closures: [line(2)] })],
+        [
+          'a closure of 2 distinct positions, closed',
+          () => ({ closures: [[...line(2), line(2)[0]]] }),
+        ],
         ['closures that aren’t an array', () => ({ closures: ring() })],
         [
           `${ROUTE_LINES_MAX + 1} anchor and avoid lines together`,
@@ -814,6 +826,11 @@ export function geoRoutingContract(name: string, setup: () => Promise<GeoRouting
         expect(await fixture.unavailable.route(fixture.known.request)).toEqual(
           failure('unavailable'),
         );
+      });
+
+      it('answers out_of_coverage for an end outside coverage, checked before routing', async () => {
+        const request = { ...fixture.known.request, destination: fixture.outOfCoverage };
+        expect(await fixture.unavailable.route(request)).toEqual(failure('out_of_coverage'));
       });
 
       it('answers invalid for a request it checks first', async () => {
