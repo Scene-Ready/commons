@@ -4,7 +4,8 @@
  * on the binding and allows each method to its own Apps (auth ADR 0010):
  * `notifications` may call `contact`, `isMember`, `orgNames` and `orgAdmins`;
  * `feedback` may call `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and
- * `existing`; `rigprep` may call `orgProfile`. Any other call is refused.
+ * `existing`; `rigprep` may call `orgProfile`; an App that serves an M2M API
+ * may call `mayReach` (home ADR 0009). Any other call is refused.
  */
 
 import type { InternalOrgKind } from '../oidc/claims.js';
@@ -155,5 +156,26 @@ export interface RigPrepDirectory {
   orgProfile(organizationId: string): Promise<OrgProfile | null>;
 }
 
+/**
+ * The method an App that serves an M2M API may call, on every request, to
+ * apply the API standard's Tenancy rule (home ADR 0009). auth allows it to
+ * each such App by name.
+ */
+export interface M2mApiDirectory {
+  /**
+   * Whether the calling App may reach the Organization: an Org relationship,
+   * and an Effective entitlement to its Product or the All-organizations mark
+   * (auth ADR 0007), exactly as auth's own M2M endpoints decide. `clientId` is
+   * the `azp` of a token the App has already verified, and `organizationId`
+   * the one in the route's path. False for a client or org auth doesn't know.
+   * Answer 404 on false; if the call rejects, answer 503 and serve nothing.
+   */
+  mayReach(clientId: string, organizationId: string): Promise<boolean>;
+}
+
 /** auth's `Directory` entrypoint: every method, whoever may call it. */
-export interface Directory extends NotificationsDirectory, FeedbackDirectory, RigPrepDirectory {}
+export interface Directory
+  extends NotificationsDirectory,
+    FeedbackDirectory,
+    RigPrepDirectory,
+    M2mApiDirectory {}

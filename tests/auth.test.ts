@@ -5,6 +5,7 @@ import type {
   DirectoryIds,
   DirectoryUser,
   FeedbackDirectory,
+  M2mApiDirectory,
   NotificationsDirectory,
   OrgAdmins,
   OrgMember,
@@ -61,5 +62,16 @@ describe('auth', () => {
     expectTypeOf<Directory['orgTier']>().returns.resolves.toEqualTypeOf<string | null>();
     expectTypeOf<Directory['userByEmail']>().returns.resolves.toEqualTypeOf<DirectoryUser | null>();
     expectTypeOf<Directory['existing']>().returns.resolves.toEqualTypeOf<DirectoryIds>();
+  });
+
+  it('types an object with mayReach as the Directory of an App serving an M2M API', () => {
+    const directory = {
+      mayReach: async (clientId: string, organizationId: string) =>
+        clientId === 'quarters' && organizationId === 'org_boone',
+    };
+    expectTypeOf(directory).toExtend<M2mApiDirectory>();
+    expectTypeOf(directory).not.toExtend<Directory>();
+    expectTypeOf<Directory['mayReach']>().parameters.toEqualTypeOf<[string, string]>();
+    expectTypeOf<Directory['mayReach']>().returns.resolves.toEqualTypeOf<boolean>();
   });
 });
