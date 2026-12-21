@@ -314,9 +314,9 @@ export interface RoadAnnotation {
   properties: {
     kind: RoadAnnotationKind;
     /** The agency's own text, to show as it is. */
-    text: string;
+    description: string;
     /** The agency's page for it. */
-    url: string | null;
+    sourceUrl: string | null;
     startsAt: string | null;
     endsAt: string | null;
     attribution: Attribution;
@@ -353,7 +353,7 @@ export interface RoadClosure {
   /** The agency's own text. */
   description: string;
   /** The agency's page for it. */
-  url: string | null;
+  sourceUrl: string | null;
   attribution: Attribution;
   /** When conditions ended it: its end passed or its Source stopped listing it. Null while open. */
   endedAt: string | null;

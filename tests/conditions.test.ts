@@ -113,8 +113,8 @@ const roads: RoadAnnotations = {
       },
       properties: {
         kind: 'winter',
-        text: 'Partially covered',
-        url: null,
+        description: 'Partially covered',
+        sourceUrl: null,
         startsAt: '2026-12-21T06:00:00.000Z',
         endsAt: null,
         attribution: iowaDot,
@@ -125,8 +125,8 @@ const roads: RoadAnnotations = {
       geometry: { type: 'Point', coordinates: [-93.61, 42.02] },
       properties: {
         kind: 'lane_closure',
-        text: 'Right lane closed for bridge repair',
-        url: 'https://511ia.org/',
+        description: 'Right lane closed for bridge repair',
+        sourceUrl: 'https://511ia.org/',
         startsAt: '2026-12-20T14:00:00.000Z',
         endsAt: '2026-12-31T23:59:00.000Z',
         attribution: iowaDot,
@@ -147,7 +147,7 @@ const bridgeClosure: RoadClosure = {
   startsAt: '2026-12-20T14:00:00.000Z',
   endsAt: '2026-12-31T23:59:00.000Z',
   description: 'US 30 closed at the Skunk River bridge',
-  url: 'https://511ia.org/',
+  sourceUrl: 'https://511ia.org/',
   attribution: iowaDot,
   endedAt: null,
 };
@@ -280,12 +280,6 @@ describe('conditions', () => {
   });
 
   it("types a road closure's polygon as one closure Geo.route() takes", () => {
-    const route: RouteRequest = {
-      origin: { latitude: 42.03, longitude: -93.63 },
-      destination: { latitude: 42.02, longitude: -93.6 },
-      closures: [bridgeClosure.polygon],
-    };
-    expect(route.closures).toHaveLength(1);
     expectTypeOf<RoadClosure['polygon']>().toEqualTypeOf<
       NonNullable<RouteRequest['closures']>[number]
     >();
