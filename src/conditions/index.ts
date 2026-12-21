@@ -1,6 +1,6 @@
 /**
  * The conditions Worker as an App sees it over its `CONDITIONS` service
- * binding: weather, alerts and sun times for the places an App registers,
+ * binding: weather, alerts, sun times and road data for the places an App registers,
  * through conditions' `Conditions` entrypoint. This is the only copy of these
  * types: conditions implements `ConditionsBinding`, so change the API here
  * first. The contract is conditions' `docs/api.md` and `docs/events.md`.
@@ -12,9 +12,16 @@
  * conditions, not a Hub Subscription to events.
  */
 
-/** A feed a subscription can ask for. Alerts come with every subscription. */
-export type Feed = 'observation' | 'forecast';
-export const FEEDS: readonly Feed[] = ['observation', 'forecast'];
+import type { LonLat } from '../geo/index.js';
+
+/**
+ * A feed a subscription can ask for. Alerts come with every subscription.
+ * `roads` is Road closures and Road annotations near the point: register it
+ * only for an Organization that holds the `routing` capability, as
+ * conditions doesn't check.
+ */
+export type Feed = 'observation' | 'forecast' | 'roads';
+export const FEEDS: readonly Feed[] = ['observation', 'forecast', 'roads'];
 
 /** How fresh a subscription needs its readings. */
 export type RefreshClass = 'live' | 'standard' | 'daily';
@@ -236,7 +243,7 @@ export interface RegisterInput {
   /** WGS 84 degrees. */
   lat: number;
   lon: number;
-  /** Default both. */
+  /** Default `observation` and `forecast`; `roads` only when asked for. */
   feeds?: Feed[];
   /** Default `standard`. */
   refreshClass?: RefreshClass;
@@ -281,6 +288,108 @@ export interface AlertEventData {
 }
 
 /**
+ * What a Road annotation is. `winter`: a winter driving condition, never a
+ * closure, even when the agency calls it impassable. `future`: an event the
+ * agency announces for later, such as a planned closure.
+ */
+export type RoadAnnotationKind = 'winter' | 'lane_closure' | 'restriction' | 'roadwork' | 'future';
+export const ROAD_ANNOTATION_KINDS: readonly RoadAnnotationKind[] = [
+  'winter',
+  'lane_closure',
+  'restriction',
+  'roadwork',
+  'future',
+];
+
+/** A Road annotation's shape, as the agency publishes it: a point or lines, GeoJSON. */
+export type RoadAnnotationGeometry =
+  | { type: 'Point'; coordinates: LonLat }
+  | { type: 'LineString'; coordinates: LonLat[] }
+  | { type: 'MultiLineString'; coordinates: LonLat[][] };
+
+/** Road data that slows or limits an apparatus but doesn't close the road. Times are UTC ISO strings. */
+export interface RoadAnnotation {
+  type: 'Feature';
+  geometry: RoadAnnotationGeometry;
+  properties: {
+    kind: RoadAnnotationKind;
+    /** The agency's own text, to show as it is. */
+    text: string;
+    /** The agency's page for it. */
+    url: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    attribution: Attribution;
+  };
+}
+
+/**
+ * The Road annotations within 15 km of a subscription's point, a GeoJSON
+ * FeatureCollection to hand to a map. `meta` is a foreign member: `fetchedAt`
+ * is null until conditions has fetched road data near the point, and `stale`
+ * is true when it is older than two of its Source's intervals, kept as it was.
+ */
+export interface RoadAnnotations {
+  type: 'FeatureCollection';
+  features: RoadAnnotation[];
+  meta: { fetchedAt: string | null; stale: boolean };
+}
+
+/**
+ * A road an agency has closed, as an area a route must not enter. Times are
+ * UTC ISO strings.
+ */
+export interface RoadClosure {
+  /** `sr:conditions:road_closure:<id>`. */
+  ref: string;
+  /**
+   * The closed area, an outer ring of at most `ROUTE_CLOSURE_POINTS_MAX`
+   * positions: pass it straight into `RouteRequest.closures`.
+   */
+  polygon: LonLat[];
+  startsAt: string;
+  /** Often a placeholder, such as December 31; null when the agency gives none. */
+  endsAt: string | null;
+  /** The agency's own text. */
+  description: string;
+  /** The agency's page for it. */
+  url: string | null;
+  attribution: Attribution;
+  /** When conditions ended it: its end passed or its Source stopped listing it. Null while open. */
+  endedAt: string | null;
+}
+
+/** A Road closure first lies within 15 km of one of the organization's `roads` places. */
+export const CONDITIONS_ROAD_CLOSURE_OPENED = 'conditions.road_closure.opened.v1';
+/** The closure's polygon, dates or text changed. */
+export const CONDITIONS_ROAD_CLOSURE_UPDATED = 'conditions.road_closure.updated.v1';
+/** The closure ended: its end passed or its Source stopped listing it. */
+export const CONDITIONS_ROAD_CLOSURE_ENDED = 'conditions.road_closure.ended.v1';
+
+/** The road closure events. Subscribe with the pattern `conditions.road_closure.*`. */
+export const ROAD_CLOSURE_EVENT_TYPES = [
+  CONDITIONS_ROAD_CLOSURE_OPENED,
+  CONDITIONS_ROAD_CLOSURE_UPDATED,
+  CONDITIONS_ROAD_CLOSURE_ENDED,
+] as const;
+export type RoadClosureEventType = (typeof ROAD_CLOSURE_EVENT_TYPES)[number];
+
+/**
+ * A road closure event's `data`. The event is a hint: its `subject` is the
+ * closure's Reference, `sr:conditions:road_closure:<id>`, and `orgid` the
+ * organization; refetch with `roadClosure(subject)` for the polygon. One event
+ * per (closure, organization), no `actor`. Road annotations publish no events.
+ */
+export interface RoadClosureEventData {
+  /** The agency's text, shortened to keep `data` within the event standard's 2 KB. */
+  description: string;
+  startsAt: string;
+  endsAt: string | null;
+  /** The Source, such as `iowa-511`. */
+  source: string;
+}
+
+/**
  * The `CONDITIONS` service binding: type an App's `env.CONDITIONS` with it.
  * Every Reference is the caller's own: an App sees and changes only its own
  * subscriptions. Reads never wait on a source.
@@ -301,4 +410,14 @@ export interface ConditionsBinding {
   snapshot(ref: string): Promise<Result<Snapshot>>;
   /** One alert by `sr:conditions:alert:<id>`, as named in an alert event's `subject`. */
   alert(ref: string): Promise<Result<Alert>>;
+  /**
+   * The Road annotations near your subscription's point. `invalid` when the
+   * subscription doesn't have the `roads` feed.
+   */
+  roads(ref: string): Promise<Result<RoadAnnotations>>;
+  /**
+   * One Road closure by `sr:conditions:road_closure:<id>`, as named in a road
+   * closure event's `subject`; ended closures stay readable for 90 days.
+   */
+  roadClosure(ref: string): Promise<Result<RoadClosure>>;
 }
