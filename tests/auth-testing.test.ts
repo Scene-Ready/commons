@@ -3,6 +3,7 @@ import {
   type DirectoryUser,
   EXISTING_IDS_LIMIT,
   type FeedbackDirectory,
+  type M2mApiDirectory,
   type NotificationsDirectory,
   ORG_NAMES_LIMIT,
   type OrgMember,
@@ -14,6 +15,7 @@ import {
 import {
   directoryContract,
   feedbackDirectoryContract,
+  m2mApiDirectoryContract,
   rigPrepDirectoryContract,
 } from '../src/auth/testing.js';
 
@@ -179,4 +181,22 @@ rigPrepDirectoryContract('An in-memory RigPrepDirectory', async () => ({
   internalOrg: demo,
   customerOrg: customer,
   unknownOrgId: 'org_ghost',
+}));
+
+// Quarters' client may reach Boone, where it has an Org relationship and Boone
+// holds a Grant for Quarters; it has no relationship with Story.
+const reachable = new Set(['quarters org_boone']);
+
+const m2mApiDirectory: M2mApiDirectory = {
+  mayReach: async (clientId, organizationId) => reachable.has(`${clientId} ${organizationId}`),
+};
+
+m2mApiDirectoryContract('An in-memory M2mApiDirectory', async () => ({
+  directory: m2mApiDirectory,
+  reachable: { clientId: 'quarters', organizationId: 'org_boone' },
+  unreachable: [
+    { why: 'no Org relationship', clientId: 'quarters', organizationId: 'org_story' },
+    { why: 'unknown client', clientId: 'client_ghost', organizationId: 'org_boone' },
+    { why: 'unknown org', clientId: 'quarters', organizationId: 'org_ghost' },
+  ],
 }));

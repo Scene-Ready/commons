@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.52.0 — 2026-12-20
+
+- `auth`: **Breaking** for code that implements `Directory` itself, such as a test double: `mayReach(clientId, organizationId)`, in the new `M2mApiDirectory`, for an App that serves an M2M API to apply the API standard's Tenancy rule (auth#371, home ADR 0009). It answers whether the calling client, the `azp` of a token the App has verified, has Org access to the Organization in the route's path, exactly as auth's own M2M endpoints decide; false for a client or org auth doesn't know. auth allows it to `platform` first. A caller that only types its binding, or implements only another caller's interface, changes nothing.
+- `auth/testing`: `m2mApiDirectoryContract`, `mayReach`'s suite, with `M2mApiDirectoryFixture` and `ClientOrgPair`: one reachable pair and the pairs that must answer false, each with why.
+
 ## 0.51.0 — 2026-12-19
 
 - `geo`: **Breaking** for code that implements `GeoRouting` itself, such as geo or a test double: `matchStreet({ points })`, which snaps a line drawn vertex by vertex onto the streets it follows, for auth's routing-preferences editor (commons#140, home#87, home ADR 0008). `points` is 2 to `ROUTE_LINE_POINTS_MAX` `LonLat` positions (new type `MatchStreetRequest`). It answers a `StreetMatch`: `line`, the street path through the points in order, at most `ROUTE_LINE_POINTS_MAX` positions, so it goes straight into an anchor's or avoid's `line`; `streetNames`, the streets it follows in order, each once, the editor's default label; and `lengthM`. New `MatchErrorCode`: `no_app`, `invalid`, `out_of_coverage` (a point outside every routing shard, checked before matching), `no_match` (the points follow no street) and `unavailable`. An App that only types its binding changes nothing; geo implements it next.

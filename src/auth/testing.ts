@@ -14,6 +14,7 @@ import {
   type DirectoryUser,
   EXISTING_IDS_LIMIT,
   type FeedbackDirectory,
+  type M2mApiDirectory,
   type NotificationsDirectory,
   ORG_NAMES_LIMIT,
   type OrgMember,
@@ -410,6 +411,54 @@ export function rigPrepDirectoryContract(
 
     it('answers null for an org it doesn’t know', async () => {
       expect(await fixture.directory.orgProfile(fixture.unknownOrgId)).toBeNull();
+    });
+  });
+}
+
+/** A calling client and an Organization in a route's path. */
+export interface ClientOrgPair {
+  clientId: string;
+  organizationId: string;
+}
+
+/** The pairs an `M2mApiDirectory` under test must answer, however it was seeded. */
+export interface M2mApiDirectoryFixture {
+  directory: M2mApiDirectory;
+  /** A client with an Org relationship to the org, and Org access to it. */
+  reachable: ClientOrgPair;
+  /**
+   * Pairs that must answer false, each with why, such as no Org relationship,
+   * no Effective entitlement to the client's Product, or a client or org auth
+   * doesn't know.
+   */
+  unreachable: (ClientOrgPair & { why: string })[];
+}
+
+/**
+ * Registers a `describe` block that checks `mayReach()`, the method for Apps
+ * that serve an M2M API, against the fixture `setup` returns. `setup` runs
+ * before each test. auth runs it with its Org access gate enforcing.
+ */
+export function m2mApiDirectoryContract(
+  name: string,
+  setup: () => Promise<M2mApiDirectoryFixture>,
+): void {
+  describe(`${name} keeps the M2M API Directory contract`, () => {
+    let fixture: M2mApiDirectoryFixture;
+    beforeEach(async () => {
+      fixture = await setup();
+    });
+
+    it('answers true for a client with Org access', async () => {
+      const { clientId, organizationId } = fixture.reachable;
+      expect(await fixture.directory.mayReach(clientId, organizationId)).toBe(true);
+    });
+
+    it('answers false for each pair without Org access', async () => {
+      expect(fixture.unreachable.length).toBeGreaterThan(0);
+      for (const { why, clientId, organizationId } of fixture.unreachable) {
+        expect(await fixture.directory.mayReach(clientId, organizationId), why).toBe(false);
+      }
     });
   });
 }
