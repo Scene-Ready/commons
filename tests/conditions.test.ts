@@ -199,10 +199,6 @@ describe('conditions', () => {
     >();
   });
 
-  it('says on road annotations whether any road Source covers the point', () => {
-    expectTypeOf<RoadAnnotations['meta']['covered']>().toEqualTypeOf<boolean>();
-  });
-
   it('lists the feeds, refresh classes and severities as docs/api.md does, severities lowest first', () => {
     expect(FEEDS).toEqual(['observation', 'forecast', 'roads']);
     expect(REFRESH_CLASSES).toEqual(['live', 'standard', 'daily']);

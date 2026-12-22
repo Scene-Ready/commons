@@ -429,8 +429,8 @@ export interface ConditionsBinding {
    * The open Road closures conditions sends the Organization's
    * `conditions.road_closure.*` Events for: those within 15 km of any live
    * `roads` subscription of `orgId`, whichever App registered it, so not only
-   * your own. In no set order; `[]` when there are none or the Organization
-   * has no `roads` subscription. For a subscriber to catch up on Events it
+   * your own. In no set order; `[]` when there are none, or the
+   * Organization has no `roads` subscription or is one conditions doesn't know. For a subscriber to catch up on Events it
    * missed or dropped, such as auth while the Organization lacked `routing`.
    */
   roadClosures(orgId: string): Promise<Result<RoadClosure[]>>;

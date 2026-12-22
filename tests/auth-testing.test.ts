@@ -229,7 +229,8 @@ const bridge: RoutingClosure = {
   reason: null,
 };
 
-// Boone holds `routing`, with two closures that apply and three that don't;
+// Boone holds `routing`, with two closures that apply (the parade still to
+// start) and four Routing preferences that don't;
 // Story holds it with none; Ames doesn't hold it.
 const routingOrgs: Record<string, RoutingClosure[]> = {
   org_boone: [parade, bridge],
@@ -242,14 +243,16 @@ const portalDirectory: PortalDirectory = {
 
 portalDirectoryContract('An in-memory PortalDirectory', async () => ({
   directory: portalDirectory,
+  now: '2026-12-22T12:00:00.000Z',
   routingOrg: {
     id: 'org_boone',
     closures: [parade, bridge],
-    excluded: [
-      { why: 'archived', ref: 'sr:auth:routing_preference:rp_archived' },
-      { why: 'ignored for routing', ref: 'sr:auth:routing_preference:rp_ignored' },
-      { why: 'ended', ref: 'sr:auth:routing_preference:rp_ended' },
-    ],
+    excluded: {
+      archived: 'sr:auth:routing_preference:rp_archived',
+      ignored: 'sr:auth:routing_preference:rp_ignored',
+      ended: 'sr:auth:routing_preference:rp_ended',
+      anchorOrAvoid: 'sr:auth:routing_preference:rp_avoid',
+    },
   },
   routingOrgWithoutClosuresId: 'org_story',
   orgWithoutRoutingId: 'org_ames',

@@ -625,7 +625,7 @@ directoryContract('FakeDirectory', async () => ({
 
 A double for `feedback`'s methods runs `feedbackDirectoryContract` the same way, with a `FeedbackDirectoryFixture`: a `fragment` that exactly two Shared org names contain, one starting with it (`startingWith`) and one not (`containing`); a Personal org; `startingWith`'s `members` by name; an unknown org id; a Product slug the org has a Grant for, with its Tier's slug (`grant`); and one it has none for (`ungrantedProductSlug`); for `userByEmail`, a verified `sender` in at least two Organizations, an `orglessSender` in none and a `bannedSender`, each an `email` in lower case with the `DirectoryUser` it finds, plus an `unverifiedEmail` and an `unknownEmail`; and for `existing`, an `unknownUserId`.
 
-A double for `portal`'s `routingClosures` runs `portalDirectoryContract` with a `PortalDirectoryFixture`: an org that carries `routing` (`routingOrg`), with every closure that applies, department and fed, one with no end and one still to start, and the Routing preferences it must leave out, each with why; an org that carries `routing` with no closures; one that doesn't carry it; and an unknown org id.
+A double for `portal`'s `routingClosures` runs `portalDirectoryContract` with a `PortalDirectoryFixture`: an org that carries `routing` (`routingOrg`), with every closure that applies, department and fed, one with no end and one starting after the fixture's `now`, and the References it must leave out: an archived, an ignored and an ended closure, and an anchor or avoid; an org that carries `routing` with no closures; one that doesn't carry it; and an unknown org id.
 
 It needs `vitest`, an optional peer dependency of commons.
 

@@ -420,16 +420,18 @@ export function rigPrepDirectoryContract(
 /** The Organizations a `PortalDirectory` under test must hold, however it was seeded. */
 export interface PortalDirectoryFixture {
   directory: PortalDirectory;
+  /** The time the directory under test answers at, ISO: the real clock, or the one it was given. */
+  now: string;
   /** An org whose Effective entitlements carry `routing`. */
   routingOrg: {
     id: string;
     /**
      * Every closure `routingClosures` must answer for it, as it answers them:
-     * department and fed, one with no end, and one whose start is still to come.
+     * department and fed, one with no end, and one that starts after `now`.
      */
     closures: RoutingClosure[];
-    /** The org's Routing preferences it must leave out, each with why: archived, ignored, ended, an anchor or avoid. */
-    excluded: { ref: string; why: string }[];
+    /** The References of its Routing preferences that must be left out. */
+    excluded: { archived: string; ignored: string; ended: string; anchorOrAvoid: string };
   };
   /** An org that carries `routing` and has no closures that apply. */
   routingOrgWithoutClosuresId: string;
@@ -454,15 +456,21 @@ export function portalDirectoryContract(
       fixture = await setup();
     });
 
-    it('answers each closure routing avoids, department and fed, and none it doesn’t', async () => {
-      const { id, closures, excluded } = fixture.routingOrg;
+    it('answers each closure routing avoids, department and fed, upcoming and open-ended', async () => {
+      const { id, closures } = fixture.routingOrg;
       expect(new Set(closures.map((c) => c.source))).toEqual(new Set(['department', 'feed']));
       expect(closures.some((c) => c.endsAt === null)).toBe(true);
-      expect(excluded.length).toBeGreaterThan(0);
+      expect(closures.some((c) => Date.parse(c.startsAt) > Date.parse(fixture.now))).toBe(true);
       const answered = await fixture.directory.routingClosures(id);
       expect(byRef(answered ?? [])).toEqual(byRef(closures));
+    });
+
+    it('leaves out archived, ignored and ended closures, and anchors and avoids', async () => {
+      const answered = await fixture.directory.routingClosures(fixture.routingOrg.id);
       const refs = new Set(answered?.map((c) => c.ref));
-      for (const { ref, why } of excluded) expect(refs.has(ref), why).toBe(false);
+      for (const [why, ref] of Object.entries(fixture.routingOrg.excluded)) {
+        expect(refs.has(ref), why).toBe(false);
+      }
     });
 
     it('answers [] for an org with routing and no closures', async () => {
@@ -531,7 +539,7 @@ export function m2mApiDirectoryContract(
 
 /** The closures sorted by Reference, as `routingClosures` answers in no set order. */
 function byRef(closures: RoutingClosure[]): RoutingClosure[] {
-  return [...closures].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+  return [...closures].sort((a, b) => a.ref.localeCompare(b.ref));
 }
 
 /** `ids`, then distinct ids made from `unknown`, `length` in all. */

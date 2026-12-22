@@ -195,7 +195,10 @@ export interface RoutingClosure {
   startsAt: string;
   /** Null when the closure has no end. */
   endsAt: string | null;
-  /** Why the road is closed, as the editor wrote it; null when none was given. */
+  /**
+   * Why the road is closed, as the editor wrote it; null when none was given,
+   * and always for a fed closure, whose `label` is the agency's own text.
+   */
   reason: string | null;
 }
 
