@@ -325,14 +325,18 @@ export interface RoadAnnotation {
 
 /**
  * The Road annotations within 15 km of a subscription's point, a GeoJSON
- * FeatureCollection to hand to a map. `meta` is a foreign member: `fetchedAt`
- * is null until conditions has fetched road data near the point, and `stale`
- * is true when it is older than two of its Source's intervals, kept as it was.
+ * FeatureCollection to hand to a map. `meta` is a foreign member: `covered`
+ * is whether any road Source's coverage reaches the point; `fetchedAt` is
+ * null until conditions has fetched road data near it, and always null when
+ * `covered` is false, so `covered: false` means "no road data for this place"
+ * and `covered: true, fetchedAt: null` means "not fetched yet". `stale` is
+ * true when the data is older than two of its Source's intervals, kept as it
+ * was.
  */
 export interface RoadAnnotations {
   type: 'FeatureCollection';
   features: RoadAnnotation[];
-  meta: { fetchedAt: string | null; stale: boolean };
+  meta: { fetchedAt: string | null; stale: boolean; covered: boolean };
 }
 
 /**
@@ -392,7 +396,8 @@ export interface RoadClosureEventData {
 /**
  * The `CONDITIONS` service binding: type an App's `env.CONDITIONS` with it.
  * Every Reference is the caller's own: an App sees and changes only its own
- * subscriptions. Reads never wait on a source.
+ * subscriptions, though `roadClosures` answers for the whole Organization.
+ * Reads never wait on a source.
  */
 export interface ConditionsBinding {
   /**
@@ -420,4 +425,13 @@ export interface ConditionsBinding {
    * closure event's `subject`; ended closures stay readable for 90 days.
    */
   roadClosure(ref: string): Promise<Result<RoadClosure>>;
+  /**
+   * The open Road closures conditions sends the Organization's
+   * `conditions.road_closure.*` Events for: those within 15 km of any live
+   * `roads` subscription of `orgId`, whichever App registered it, so not only
+   * your own. In no set order; `[]` when there are none, or the
+   * Organization has no `roads` subscription or is one conditions doesn't know. For a subscriber to catch up on Events it
+   * missed or dropped, such as auth while the Organization lacked `routing`.
+   */
+  roadClosures(orgId: string): Promise<Result<RoadClosure[]>>;
 }

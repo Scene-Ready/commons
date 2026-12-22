@@ -9,13 +9,16 @@ import {
   type OrgMember,
   type OrgProfile,
   type OrgSummary,
+  type PortalDirectory,
   type RigPrepDirectory,
+  type RoutingClosure,
   SEARCH_ORGS_LIMIT,
 } from '../src/auth/index.js';
 import {
   directoryContract,
   feedbackDirectoryContract,
   m2mApiDirectoryContract,
+  portalDirectoryContract,
   rigPrepDirectoryContract,
 } from '../src/auth/testing.js';
 
@@ -199,4 +202,59 @@ m2mApiDirectoryContract('An in-memory M2mApiDirectory', async () => ({
     { why: 'unknown client', clientId: 'client_ghost', organizationId: 'org_boone' },
     { why: 'unknown org', clientId: 'quarters', organizationId: 'org_ghost' },
   ],
+}));
+
+const ring: RoutingClosure['ring'] = [
+  [-93.88, 42.06],
+  [-93.87, 42.06],
+  [-93.87, 42.05],
+  [-93.88, 42.06],
+];
+const parade: RoutingClosure = {
+  ref: 'sr:auth:routing_preference:rp_parade',
+  source: 'department',
+  label: 'Parade on Story St',
+  ring,
+  startsAt: '2026-12-24T15:00:00.000Z',
+  endsAt: '2026-12-24T18:00:00.000Z',
+  reason: 'Holiday parade',
+};
+const bridge: RoutingClosure = {
+  ref: 'sr:auth:routing_preference:rp_bridge',
+  source: 'feed',
+  label: 'US 30 closed at the Skunk River bridge',
+  ring,
+  startsAt: '2026-12-20T14:00:00.000Z',
+  endsAt: null,
+  reason: null,
+};
+
+// Boone holds `routing`, with two closures that apply (the parade still to
+// start) and four Routing preferences that don't;
+// Story holds it with none; Ames doesn't hold it.
+const routingOrgs: Record<string, RoutingClosure[]> = {
+  org_boone: [parade, bridge],
+  org_story: [],
+};
+
+const portalDirectory: PortalDirectory = {
+  routingClosures: async (organizationId) => routingOrgs[organizationId] ?? null,
+};
+
+portalDirectoryContract('An in-memory PortalDirectory', async () => ({
+  directory: portalDirectory,
+  now: '2026-12-22T12:00:00.000Z',
+  routingOrg: {
+    id: 'org_boone',
+    closures: [parade, bridge],
+    excluded: {
+      archived: 'sr:auth:routing_preference:rp_archived',
+      ignored: 'sr:auth:routing_preference:rp_ignored',
+      ended: 'sr:auth:routing_preference:rp_ended',
+      anchorOrAvoid: 'sr:auth:routing_preference:rp_avoid',
+    },
+  },
+  routingOrgWithoutClosuresId: 'org_story',
+  orgWithoutRoutingId: 'org_ames',
+  unknownOrgId: 'org_ghost',
 }));
