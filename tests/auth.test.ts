@@ -10,7 +10,10 @@ import type {
   OrgAdmins,
   OrgMember,
   OrgSummary,
+  PortalDirectory,
+  RoutingClosure,
 } from '../src/auth/index.js';
+import type { LonLat } from '../src/geo/index.js';
 
 // Types only: these checks run at typecheck, so `npm run typecheck` is the real test.
 
@@ -73,5 +76,36 @@ describe('auth', () => {
     expectTypeOf(directory).not.toExtend<Directory>();
     expectTypeOf<Directory['mayReach']>().parameters.toEqualTypeOf<[string, string]>();
     expectTypeOf<Directory['mayReach']>().returns.resolves.toEqualTypeOf<boolean>();
+  });
+
+  it('types an object with routingClosures as portal’s Directory', () => {
+    const fire: RoutingClosure = {
+      ref: 'sr:auth:routing_preference:rp_1',
+      source: 'department',
+      label: 'Parade on Story St',
+      ring: [
+        [-93.88, 42.06],
+        [-93.87, 42.06],
+        [-93.87, 42.05],
+        [-93.88, 42.06],
+      ],
+      startsAt: '2026-12-24T15:00:00.000Z',
+      endsAt: null,
+      reason: null,
+    };
+    const directory = {
+      routingClosures: async (organizationId: string): Promise<RoutingClosure[] | null> =>
+        organizationId === 'org_boone' ? [fire] : null,
+    };
+    expectTypeOf(directory).toExtend<PortalDirectory>();
+    expectTypeOf(directory).not.toExtend<Directory>();
+    expectTypeOf<Directory['routingClosures']>().parameters.toEqualTypeOf<[string]>();
+    expectTypeOf<Directory['routingClosures']>().returns.resolves.toEqualTypeOf<
+      RoutingClosure[] | null
+    >();
+    expectTypeOf<RoutingClosure['source']>().toEqualTypeOf<'department' | 'feed'>();
+    expectTypeOf<RoutingClosure['ring']>().toEqualTypeOf<LonLat[]>();
+    expectTypeOf<RoutingClosure['endsAt']>().toEqualTypeOf<string | null>();
+    expectTypeOf<RoutingClosure['reason']>().toEqualTypeOf<string | null>();
   });
 });

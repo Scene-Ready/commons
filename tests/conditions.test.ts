@@ -133,7 +133,7 @@ const roads: RoadAnnotations = {
       },
     },
   ],
-  meta: { fetchedAt: '2026-12-21T16:50:00.000Z', stale: false },
+  meta: { fetchedAt: '2026-12-21T16:50:00.000Z', stale: false, covered: true },
 };
 
 const bridgeClosure: RoadClosure = {
@@ -180,6 +180,10 @@ describe('conditions', () => {
         ok: true,
         value: bridgeClosure,
       }),
+      roadClosures: async (_orgId: string): Promise<Result<RoadClosure[]>> => ({
+        ok: true,
+        value: [bridgeClosure],
+      }),
     };
     expectTypeOf(CONDITIONS).toExtend<ConditionsBinding>();
     expectTypeOf<ConditionsBinding['register']>().parameter(0).toEqualTypeOf<RegisterInput>();
@@ -189,6 +193,14 @@ describe('conditions', () => {
       | { ok: false; code: 'invalid' | 'not_found' | 'no_app'; message: string }
     >();
     expectTypeOf<Snapshot>().toExtend<Conditions>();
+    expectTypeOf<ConditionsBinding['roadClosures']>().parameters.toEqualTypeOf<[string]>();
+    expectTypeOf<ConditionsBinding['roadClosures']>().returns.toEqualTypeOf<
+      Promise<Result<RoadClosure[]>>
+    >();
+  });
+
+  it('says on road annotations whether any road Source covers the point', () => {
+    expectTypeOf<RoadAnnotations['meta']['covered']>().toEqualTypeOf<boolean>();
   });
 
   it('lists the feeds, refresh classes and severities as docs/api.md does, severities lowest first', () => {

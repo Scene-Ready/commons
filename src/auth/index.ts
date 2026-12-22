@@ -4,10 +4,12 @@
  * on the binding and allows each method to its own Apps (auth ADR 0010):
  * `notifications` may call `contact`, `isMember`, `orgNames` and `orgAdmins`;
  * `feedback` may call `searchOrgs`, `orgMembers`, `orgTier`, `userByEmail` and
- * `existing`; `rigprep` may call `orgProfile`; an App that serves an M2M API
- * may call `mayReach` (home ADR 0009). Any other call is refused.
+ * `existing`; `rigprep` may call `orgProfile`; `portal` may call
+ * `routingClosures`; an App that serves an M2M API may call `mayReach` (home
+ * ADR 0009). Any other call is refused.
  */
 
+import type { LonLat } from '../geo/index.js';
 import type { InternalOrgKind } from '../oidc/claims.js';
 
 /** What auth knows about reaching a user by email. */
@@ -173,9 +175,50 @@ export interface M2mApiDirectory {
   mayReach(clientId: string, organizationId: string): Promise<boolean>;
 }
 
+/** Who keeps a closure: the Organization's own editors, or a road agency's feed through conditions. */
+export type RoutingClosureSource = 'department' | 'feed';
+
+/**
+ * A closure routing avoids, one of the Organization's Routing preferences
+ * (home ADR 0008). Times are UTC ISO strings.
+ */
+export interface RoutingClosure {
+  /** `sr:auth:routing_preference:<id>`. */
+  ref: string;
+  source: RoutingClosureSource;
+  label: string;
+  /**
+   * The closed area's outer ring, at most `ROUTE_CLOSURE_POINTS_MAX`
+   * positions: it goes straight into `RouteRequest.closures`, or onto a map.
+   */
+  ring: LonLat[];
+  startsAt: string;
+  /** Null when the closure has no end. */
+  endsAt: string | null;
+  /** Why the road is closed, as the editor wrote it; null when none was given. */
+  reason: string | null;
+}
+
+/** The method `portal` may call. */
+export interface PortalDirectory {
+  /**
+   * The Organization's closures that routing avoids, for portal's Roads
+   * section: department and fed, not archived, not ignored for routing, and
+   * not ended, so those whose start is still to come are in it. In no set
+   * order. Closures only: anchors and avoids are standing policy the
+   * Organization shares through its own channels, not shown in Apps.
+   * `null` when none of the Organization's Effective entitlements carries the
+   * `routing` capability, or auth knows no such org, so portal gates the
+   * section on the Organization rather than on the user's own entitlements;
+   * `[]` when it carries `routing` and has no closures.
+   */
+  routingClosures(organizationId: string): Promise<RoutingClosure[] | null>;
+}
+
 /** auth's `Directory` entrypoint: every method, whoever may call it. */
 export interface Directory
   extends NotificationsDirectory,
     FeedbackDirectory,
     RigPrepDirectory,
+    PortalDirectory,
     M2mApiDirectory {}

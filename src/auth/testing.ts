@@ -20,7 +20,9 @@ import {
   type OrgMember,
   type OrgProfile,
   type OrgSummary,
+  type PortalDirectory,
   type RigPrepDirectory,
+  type RoutingClosure,
 } from './index.js';
 
 /** The users and orgs a `Directory` under test must hold, however it was seeded. */
@@ -415,6 +417,70 @@ export function rigPrepDirectoryContract(
   });
 }
 
+/** The Organizations a `PortalDirectory` under test must hold, however it was seeded. */
+export interface PortalDirectoryFixture {
+  directory: PortalDirectory;
+  /** An org whose Effective entitlements carry `routing`. */
+  routingOrg: {
+    id: string;
+    /**
+     * Every closure `routingClosures` must answer for it, as it answers them:
+     * department and fed, one with no end, and one whose start is still to come.
+     */
+    closures: RoutingClosure[];
+    /** The org's Routing preferences it must leave out, each with why: archived, ignored, ended, an anchor or avoid. */
+    excluded: { ref: string; why: string }[];
+  };
+  /** An org that carries `routing` and has no closures that apply. */
+  routingOrgWithoutClosuresId: string;
+  /** An org none of whose Effective entitlements carries `routing`. */
+  orgWithoutRoutingId: string;
+  /** auth knows no such org. */
+  unknownOrgId: string;
+}
+
+/**
+ * Registers a `describe` block that checks `portal`'s method,
+ * `routingClosures()`, against the fixture `setup` returns. `setup` runs
+ * before each test.
+ */
+export function portalDirectoryContract(
+  name: string,
+  setup: () => Promise<PortalDirectoryFixture>,
+): void {
+  describe(`${name} keeps the portal Directory contract`, () => {
+    let fixture: PortalDirectoryFixture;
+    beforeEach(async () => {
+      fixture = await setup();
+    });
+
+    it('answers each closure routing avoids, department and fed, and none it doesn’t', async () => {
+      const { id, closures, excluded } = fixture.routingOrg;
+      expect(new Set(closures.map((c) => c.source))).toEqual(new Set(['department', 'feed']));
+      expect(closures.some((c) => c.endsAt === null)).toBe(true);
+      expect(excluded.length).toBeGreaterThan(0);
+      const answered = await fixture.directory.routingClosures(id);
+      expect(byRef(answered ?? [])).toEqual(byRef(closures));
+      const refs = new Set(answered?.map((c) => c.ref));
+      for (const { ref, why } of excluded) expect(refs.has(ref), why).toBe(false);
+    });
+
+    it('answers [] for an org with routing and no closures', async () => {
+      expect(await fixture.directory.routingClosures(fixture.routingOrgWithoutClosuresId)).toEqual(
+        [],
+      );
+    });
+
+    it('answers null for an org without routing', async () => {
+      expect(await fixture.directory.routingClosures(fixture.orgWithoutRoutingId)).toBeNull();
+    });
+
+    it('answers null for an org it doesn’t know', async () => {
+      expect(await fixture.directory.routingClosures(fixture.unknownOrgId)).toBeNull();
+    });
+  });
+}
+
 /** A calling client and an Organization in a route's path. */
 export interface ClientOrgPair {
   clientId: string;
@@ -461,6 +527,11 @@ export function m2mApiDirectoryContract(
       }
     });
   });
+}
+
+/** The closures sorted by Reference, as `routingClosures` answers in no set order. */
+function byRef(closures: RoutingClosure[]): RoutingClosure[] {
+  return [...closures].sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
 }
 
 /** `ids`, then distinct ids made from `unknown`, `length` in all. */
