@@ -9,7 +9,7 @@
 
 import type { AckRpc } from './ack.js';
 import { type Fields, isNonEmptyString, isObject, isOneLine, isParagraphs } from './fields.js';
-import type { NotifyRpc } from './notify.js';
+import type { NotifyAudienceRpc, NotifyRpc } from './notify.js';
 import type { OperationalDayRpc } from './operational-day.js';
 import type { PushRpc } from './push.js';
 
@@ -57,11 +57,11 @@ export type SendResult =
 
 /**
  * The notifications Worker as an App sees it over its `NOTIFY` service binding.
- * Call `notify`, `register`, `setOperationalDay`, `registerPush`,
+ * Call `notify`, `notifyAudience`, `register`, `setOperationalDay`, `registerPush`,
  * `unregisterPush` and `ack` through this module's functions of the same
  * names, and `pushPublicKey` on the binding.
  */
-export interface Notify extends NotifyRpc, OperationalDayRpc, PushRpc, AckRpc {
+export interface Notify extends NotifyRpc, NotifyAudienceRpc, OperationalDayRpc, PushRpc, AckRpc {
   /** Transactional email: verification, reset, invitations. No Preference stops it; Suppression does. */
   sendEmail(input: EmailInput): Promise<SendResult>;
 }

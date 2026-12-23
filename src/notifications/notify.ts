@@ -242,22 +242,23 @@ function isPath(value: string): boolean {
   }
 }
 
-/**
- * Checks one Notification before it is sent. The client checks it before
- * calling notifications, and notifications checks it on receipt, so the two
- * can't diverge. `invalid` lists every problem found; a valid input whose
- * `category` isn't in `manifest` is `unknown_category`. The returned `input`
- * holds only the fields this contract defines.
- */
-export function validateNotifyInput<M extends Manifest>(
-  input: unknown,
-  manifest: M,
-): NotifyInputValidation<CategoryKey<M>> {
-  if (!isObject(input))
-    return { ok: false, reason: 'invalid', issues: ['input must be an object'] };
-  const issues: string[] = [];
+/** The fields `notify()` and `notifyAudience()` share: every one but who it goes to. */
+type NotificationFields<K extends string> = Omit<NotifyInput<K>, 'userId'>;
 
-  for (const name of ['userId', 'orgId', 'category'] as const) {
+/**
+ * Checks the fields every Notification has, after the caller has checked who
+ * it goes to, and pushes each problem onto `issues`. Answers the fields with
+ * only those this contract defines, or `unknown_category`.
+ */
+function readNotification<M extends Manifest>(
+  input: Fields,
+  manifest: M,
+  issues: string[],
+):
+  | { ok: true; fields: NotificationFields<CategoryKey<M>> }
+  | Invalid
+  | { ok: false; reason: 'unknown_category' } {
+  for (const name of ['orgId', 'category'] as const) {
     if (!isNonEmptyString(input[name])) issues.push(`${name} must be a non-empty string`);
   }
   const { title, body, link, groupKey, expiresAt } = input;
@@ -288,22 +289,119 @@ export function validateNotifyInput<M extends Manifest>(
     return { ok: false, reason: 'unknown_category' };
   }
 
-  const valid: NotifyInput<CategoryKey<M>> = {
-    userId: input.userId as string,
+  const fields: NotificationFields<CategoryKey<M>> = {
     orgId: input.orgId as string,
     category: category as CategoryKey<M>,
     title: title as string,
     body: Array.isArray(body) ? [...(body as string[])] : (body as string),
     link: link as string,
   };
-  if (groupKey !== undefined) valid.groupKey = groupKey as string;
-  if (expiresAt !== undefined) valid.expiresAt = expiresAt as string;
-  return { ok: true, input: valid };
+  if (groupKey !== undefined) fields.groupKey = groupKey as string;
+  if (expiresAt !== undefined) fields.expiresAt = expiresAt as string;
+  return { ok: true, fields };
+}
+
+/**
+ * Checks one Notification before it is sent. The client checks it before
+ * calling notifications, and notifications checks it on receipt, so the two
+ * can't diverge. `invalid` lists every problem found; a valid input whose
+ * `category` isn't in `manifest` is `unknown_category`. The returned `input`
+ * holds only the fields this contract defines.
+ */
+export function validateNotifyInput<M extends Manifest>(
+  input: unknown,
+  manifest: M,
+): NotifyInputValidation<CategoryKey<M>> {
+  if (!isObject(input))
+    return { ok: false, reason: 'invalid', issues: ['input must be an object'] };
+  const issues: string[] = [];
+  if (!isNonEmptyString(input.userId)) issues.push('userId must be a non-empty string');
+  const read = readNotification(input, manifest, issues);
+  if (!read.ok) return read;
+  return { ok: true, input: { userId: input.userId as string, ...read.fields } };
+}
+
+/**
+ * Who a `notifyAudience()` Notification goes to, resolved to users by
+ * notifications. `org_admins` is the org's owners and admins, as auth's
+ * Directory names them. Only groups notifications can resolve from auth are
+ * kinds; an App resolves its own groups (on shift, a crew) and calls
+ * `notify()` for each user.
+ */
+export type Audience = { kind: 'org_admins' };
+
+/** Every Audience kind. */
+export const AUDIENCE_KINDS = ['org_admins'] as const satisfies readonly Audience['kind'][];
+
+/** One Notification to every user in an Audience: `notify()`'s input with `audience` for `userId`. */
+export interface NotifyAudienceInput<K extends string = string> extends NotificationFields<K> {
+  audience: Audience;
+}
+
+/** One user in the Audience, and what `notify()` would have answered for them. */
+export interface AudienceRecipient {
+  userId: string;
+  result: NotifyResult;
+}
+
+/**
+ * `ok` once each user in the Audience got their own answer, whatever it was:
+ * retry only on `ok: false`, so a retry never reaches anyone twice. An org
+ * auth doesn't know, or one with no admins, is `ok` with no recipients.
+ * `unavailable`: the Audience couldn't be resolved, and nothing was sent.
+ */
+export type NotifyAudienceResult =
+  | { ok: true; recipients: AudienceRecipient[] }
+  | Invalid
+  | { ok: false; reason: 'unknown_category' | 'unavailable' };
+
+/** What the client sends over `NOTIFY.notifyAudience`. Apps call `notifyAudience()`, never the RPC. */
+export type NotifyAudienceRequest = NotifyAudienceInput & { manifestHash: string };
+
+/** The RPC's answer: `manifest_required` when notifications doesn't know the hash. The client handles it. */
+export type NotifyAudienceRpcResult =
+  | NotifyAudienceResult
+  | { ok: false; reason: 'manifest_required' };
+
+export type NotifyAudienceInputValidation<K extends string = string> =
+  | { ok: true; input: NotifyAudienceInput<K> }
+  | Invalid
+  | { ok: false; reason: 'unknown_category' };
+
+/**
+ * Checks a `notifyAudience()` input as `validateNotifyInput` checks
+ * `notify()`'s, in the client and on receipt. `audience` must be a known kind,
+ * and `userId` must be absent: an Audience and a user are two different calls.
+ */
+export function validateNotifyAudienceInput<M extends Manifest>(
+  input: unknown,
+  manifest: M,
+): NotifyAudienceInputValidation<CategoryKey<M>> {
+  if (!isObject(input))
+    return { ok: false, reason: 'invalid', issues: ['input must be an object'] };
+  const issues: string[] = [];
+  const { audience } = input;
+  if (!isObject(audience) || !AUDIENCE_KINDS.includes(audience.kind as Audience['kind'])) {
+    issues.push(`audience.kind must be one of ${AUDIENCE_KINDS.join(', ')}`);
+  }
+  if (input.userId !== undefined) {
+    issues.push('userId must be left out: notifyAudience() sends to the audience');
+  }
+  const read = readNotification(input, manifest, issues);
+  if (!read.ok) return read;
+  const kind = (audience as Fields).kind as Audience['kind'];
+  return { ok: true, input: { audience: { kind }, ...read.fields } };
 }
 
 /** The two `notify()` methods on the `NOTIFY` binding. Apps call them through `notify()` and `register()`. */
 export interface NotifyRpc {
   notify(request: NotifyRequest): Promise<NotifyRpcResult>;
+  register(manifest: Manifest): Promise<RegisterResult>;
+}
+
+/** `notifyAudience` on the `NOTIFY` binding. Apps call it through `notifyAudience()`. */
+export interface NotifyAudienceRpc {
+  notifyAudience(request: NotifyAudienceRequest): Promise<NotifyAudienceRpcResult>;
   register(manifest: Manifest): Promise<RegisterResult>;
 }
 
@@ -339,6 +437,31 @@ function prepare(manifest: Manifest): Promise<Prepared> {
 }
 
 /**
+ * Calls `send` with the Manifest's hash. When notifications doesn't know the
+ * Manifest yet, registers it and calls `send` once more; if notifications
+ * still asks for it, the answer is `invalid`.
+ */
+async function withManifest<R extends { ok: boolean; reason?: string }>(
+  binding: Pick<NotifyRpc, 'register'>,
+  ready: { manifest: Manifest; hash: string },
+  send: (hash: string) => Promise<R | { ok: false; reason: 'manifest_required' }>,
+): Promise<Exclude<R, { reason: 'manifest_required' }> | Invalid> {
+  type Answer = Exclude<R, { reason: 'manifest_required' }>;
+  const first = await send(ready.hash);
+  if (first.ok || first.reason !== 'manifest_required') return first as Answer;
+
+  const registered = await binding.register(ready.manifest);
+  if (!registered.ok) return registered;
+  const second = await send(ready.hash);
+  if (second.ok || second.reason !== 'manifest_required') return second as Answer;
+  return {
+    ok: false,
+    reason: 'invalid',
+    issues: ['notifications asked for the Manifest again after register() accepted it'],
+  };
+}
+
+/**
  * Sends one Notification over the `NOTIFY` binding. An `invalid` input or an
  * `unknown_category` makes no call. When notifications doesn't know this
  * Manifest yet, it registers it and retries once; if notifications still asks
@@ -353,20 +476,28 @@ export async function notify<M extends Manifest>(
   if (!checked.ok) return checked;
   const ready = await prepare(manifest);
   if (!ready.ok) return ready;
+  return withManifest(binding, ready, (hash) =>
+    binding.notify({ manifestHash: hash, ...checked.input }),
+  );
+}
 
-  const request: NotifyRequest = { manifestHash: ready.hash, ...checked.input };
-  const first = await binding.notify(request);
-  if (first.ok || first.reason !== 'manifest_required') return first;
-
-  const registered = await binding.register(ready.manifest);
-  if (!registered.ok) return registered;
-  const second = await binding.notify(request);
-  if (second.ok || second.reason !== 'manifest_required') return second;
-  return {
-    ok: false,
-    reason: 'invalid',
-    issues: ['notifications asked for the Manifest again after register() accepted it'],
-  };
+/**
+ * Sends one Notification to every user in an Audience, each under their own
+ * Preferences, over the `NOTIFY` binding. Checks, registers and retries as
+ * `notify()` does. A thrown RPC error is rethrown.
+ */
+export async function notifyAudience<M extends Manifest>(
+  binding: NotifyAudienceRpc,
+  manifest: M,
+  input: NotifyAudienceInput<CategoryKey<M>>,
+): Promise<NotifyAudienceResult> {
+  const checked = validateNotifyAudienceInput(input, manifest);
+  if (!checked.ok) return checked;
+  const ready = await prepare(manifest);
+  if (!ready.ok) return ready;
+  return withManifest(binding, ready, (hash) =>
+    binding.notifyAudience({ manifestHash: hash, ...checked.input }),
+  );
 }
 
 /**
