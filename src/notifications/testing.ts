@@ -20,8 +20,11 @@ import {
   type MessageContent,
   manifestHash,
   type Notify,
+  type NotifyAudienceRequest,
+  type NotifyAudienceRpcResult,
   type NotifyInput,
   type NotifyRequest,
+  type NotifyResult,
   type NotifyRpcResult,
   OPERATIONAL_DAY_APP,
   type OperationalDay,
@@ -33,6 +36,7 @@ import {
   type UnregisterPushResult,
   validateEmailInput,
   validateManifest,
+  validateNotifyAudienceInput,
   validateNotifyInput,
   validateOperationalDay,
   validateRegisterPush,
@@ -78,7 +82,9 @@ export interface FakePushSubscription {
  * Preferences, Directory or Policy: a valid Notification under a registered
  * Manifest is `{ ok: true, id, channels: ['email'] }`, as for a user reached by
  * email alone, or `channels: []` for a user and Category given to `hold`, and
- * no Category ever retires.
+ * no Category ever retires. `notifyAudience` validates with
+ * `validateNotifyAudienceInput` and sends that Notification to each admin
+ * given to `orgAdmins`, in order: none for an org given none.
  */
 export interface FakeNotify extends Notify {
   /** Each email sent, in order, with only the fields the contract defines; none it refused. */
@@ -103,6 +109,10 @@ export interface FakeNotify extends Notify {
    * accepts each and answers `channels: []`. The App may still Acknowledge it.
    */
   hold(userId: string, category: string): this;
+  /** Names an org's owners and admins, the `org_admins` Audience, in the order `notifyAudience` sends to them. */
+  orgAdmins(orgId: string, userIds: readonly string[]): this;
+  /** Makes an org's admins unreadable, as when auth is down and nothing is cached: `notifyAudience` answers `unavailable`. */
+  adminsUnavailable(orgId: string): this;
   /** The same fake, every store shared, bound as another App, as a second App's `NOTIFY` is. */
   as(app: string): FakeNotify;
 }
@@ -119,6 +129,10 @@ interface FakeStore {
   failing: Set<string>;
   /** The user and Category key of each pair `notify` holds, JSON-encoded. */
   holding: Set<string>;
+  /** Each org's owners and admins, as `orgAdmins` named them. */
+  admins: Map<string, readonly string[]>;
+  /** The orgs whose admins can't be read. */
+  adminsUnavailable: Set<string>;
   emails: EmailInput[];
   notifications: NotifyInput[];
   operationalDays: Map<string, OperationalDay>;
@@ -136,6 +150,8 @@ export function createFakeNotify(options: FakeNotifyOptions): FakeNotify {
       suppressed: new Set(),
       failing: new Set(),
       holding: new Set(),
+      admins: new Map(),
+      adminsUnavailable: new Set(),
       emails: [],
       notifications: [],
       operationalDays: new Map(),
@@ -153,6 +169,8 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
     suppressed,
     failing,
     holding,
+    admins,
+    adminsUnavailable,
     emails,
     notifications,
     operationalDays,
@@ -160,6 +178,31 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
     sentBy,
     acknowledged,
   } = store;
+  /** The Manifest registered under a request's hash, or the answer for a hash with none. */
+  function manifestFor(
+    hash: unknown,
+  ):
+    | { ok: true; manifest: Manifest }
+    | { ok: false; reason: 'manifest_required' }
+    | { ok: false; reason: 'invalid'; issues: string[] } {
+    if (typeof hash !== 'string') {
+      return { ok: false, reason: 'invalid', issues: ['manifestHash must be a string'] };
+    }
+    const found = byHash.get(hash);
+    if (!found) return { ok: false, reason: 'manifest_required' };
+    if ('issues' in found) return { ok: false, reason: 'invalid', issues: found.issues };
+    return { ok: true, manifest: found };
+  }
+
+  /** Records a valid Notification, and answers as for a user reached by email alone, or held. */
+  function accept(input: NotifyInput): NotifyResult & { ok: true } {
+    notifications.push(input);
+    const id = `ntf_${crypto.randomUUID()}`;
+    sentBy.set(id, app);
+    const held = holding.has(JSON.stringify([input.userId, input.category]));
+    return { ok: true, id, channels: held ? [] : ['email'] };
+  }
+
   const fake: FakeNotify = {
     emails,
     notifications,
@@ -188,6 +231,14 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
       holding.add(JSON.stringify([userId, category]));
       return this;
     },
+    orgAdmins(orgId, userIds) {
+      admins.set(orgId, [...userIds]);
+      return this;
+    },
+    adminsUnavailable(orgId) {
+      adminsUnavailable.add(orgId);
+      return this;
+    },
     as(other) {
       return bindFake(store, other);
     },
@@ -202,19 +253,25 @@ function bindFake(store: FakeStore, app: string): FakeNotify {
     },
     async notify(request): Promise<NotifyRpcResult> {
       const { manifestHash: hash, ...input } = request;
-      if (typeof hash !== 'string') {
-        return { ok: false, reason: 'invalid', issues: ['manifestHash must be a string'] };
-      }
-      const found = byHash.get(hash);
-      if (!found) return { ok: false, reason: 'manifest_required' };
-      if ('issues' in found) return { ok: false, reason: 'invalid', issues: found.issues };
-      const checked = validateNotifyInput(input, found);
+      const found = manifestFor(hash);
+      if (!found.ok) return found;
+      const checked = validateNotifyInput(input, found.manifest);
       if (!checked.ok) return checked;
-      notifications.push(checked.input);
-      const id = `ntf_${crypto.randomUUID()}`;
-      sentBy.set(id, app);
-      const held = holding.has(JSON.stringify([checked.input.userId, checked.input.category]));
-      return { ok: true, id, channels: held ? [] : ['email'] };
+      return accept(checked.input);
+    },
+    async notifyAudience(request): Promise<NotifyAudienceRpcResult> {
+      const { manifestHash: hash, ...input } = request as NotifyAudienceRequest;
+      const found = manifestFor(hash);
+      if (!found.ok) return found;
+      const checked = validateNotifyAudienceInput(input, found.manifest);
+      if (!checked.ok) return checked;
+      const { audience: _, ...fields } = checked.input;
+      if (adminsUnavailable.has(fields.orgId)) return { ok: false, reason: 'unavailable' };
+      const userIds = admins.get(fields.orgId) ?? [];
+      return {
+        ok: true,
+        recipients: userIds.map((userId) => ({ userId, result: accept({ userId, ...fields }) })),
+      };
     },
     async setOperationalDay(orgId, day): Promise<OperationalDayResult> {
       if (app !== OPERATIONAL_DAY_APP) return { ok: false, reason: 'forbidden' };
@@ -309,7 +366,8 @@ export interface StoredPushSubscription {
 /**
  * Registers a `describe` block that checks `sendEmail`, `register`,
  * `setOperationalDay`, Push subscriptions, `ack`, and the answers of `notify`
- * that don't depend on Preferences or Policy, against the
+ * and `notifyAudience` that don't depend on Preferences, Policy or auth's
+ * Directory, against the
  * fixture `setup` returns. `setup` runs before each test; the suite needs no
  * fresh store, so a `setup` may keep what earlier tests registered.
  */
@@ -604,6 +662,39 @@ export function notifyContract(name: string, setup: () => Promise<NotifyFixture>
       });
     });
 
+    it('answers notifyAudience() with manifest_required for an unknown hash', async () => {
+      const request = { manifestHash: 'unknown', ...adminsOffline };
+      expect(await fixture.notify.notifyAudience(request)).toEqual({
+        ok: false,
+        reason: 'manifest_required',
+      });
+    });
+
+    it('refuses a notifyAudience() with an unknown kind, no orgId, or a userId', async () => {
+      const hash = await registeredHash(fixture);
+      const requests = [
+        { ...adminsOffline, audience: { kind: 'all_members' } },
+        { ...adminsOffline, orgId: undefined },
+        { ...adminsOffline, userId: 'usr_reyes' },
+      ];
+      for (const request of requests) {
+        const result = await fixture.notify.notifyAudience({
+          manifestHash: hash,
+          ...request,
+        } as NotifyAudienceRequest);
+        expect(issuesOf(result)).toHaveLength(1);
+      }
+    });
+
+    it('refuses a notifyAudience() Category its Manifest doesn’t hold', async () => {
+      const hash = await registeredHash(fixture);
+      const request = { manifestHash: hash, ...adminsOffline, category: 'shift.reminder' };
+      expect(await fixture.notify.notifyAudience(request)).toEqual({
+        ok: false,
+        reason: 'unknown_category',
+      });
+    });
+
     it('refuses a Category its Manifest doesn’t hold', async () => {
       const hash = await registeredHash(fixture);
       const request = { manifestHash: hash, ...staffInvitation, category: 'shift.reminder' };
@@ -655,7 +746,7 @@ async function registeredHash(fixture: NotifyFixture): Promise<string> {
 }
 
 /** The issues of an `invalid` answer; fails the test on any other. */
-function issuesOf(result: NotifyRpcResult | RegisterResult): string[] {
+function issuesOf(result: NotifyRpcResult | NotifyAudienceRpcResult | RegisterResult): string[] {
   if (result.ok || result.reason !== 'invalid') {
     throw new Error(`expected invalid, got ${JSON.stringify(result)}`);
   }
@@ -671,6 +762,16 @@ const staffInvitation: NotifyInput = {
   body: 'Capt. Reyes invited you to the roster.',
   link: '/invitations/abc',
 };
+
+/** A Notification of `staffManifest`'s one Category, to an org's owners and admins. */
+const adminsOffline = {
+  orgId: 'org_boone',
+  audience: { kind: 'org_admins' },
+  category: 'staff.invited',
+  title: 'Station 1 screen is offline',
+  body: 'It last checked in at 06:12.',
+  link: '/stations/1',
+} as const;
 
 const staffInvitedCategory: Category = {
   label: 'Staff invitations',

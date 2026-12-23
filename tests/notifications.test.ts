@@ -6,10 +6,14 @@ import {
   type EmailInput,
   type Manifest,
   manifestHash,
+  type NotifyAudienceInput,
+  type NotifyAudienceRequest,
+  type NotifyAudienceRpcResult,
   type NotifyInput,
   type NotifyRequest,
   type NotifyRpcResult,
   notify,
+  notifyAudience,
   type RegisterResult,
   register,
   registerPush,
@@ -17,6 +21,7 @@ import {
   unregisterPush,
   validateEmailInput,
   validateManifest,
+  validateNotifyAudienceInput,
   validateNotifyInput,
   validateRegisterPush,
 } from '../src/notifications';
@@ -498,6 +503,118 @@ describe('the notify() client', () => {
     const binding = fakeNotify([]);
     expect(await register(binding, manifest)).toEqual(registered);
     expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
+  });
+});
+
+describe('validateNotifyAudienceInput', () => {
+  const input: NotifyAudienceInput = {
+    orgId: 'org_boone',
+    audience: { kind: 'org_admins' },
+    category: 'shift.reminder',
+    title: 'Station 1 screen is offline',
+    body: 'It last checked in at 06:12.',
+    link: '/stations/1',
+    groupKey: 'station-1-offline',
+  };
+
+  function issuesFor(changes: Record<string, unknown>): string[] {
+    const result = validateNotifyAudienceInput({ ...input, ...changes }, manifest);
+    return !result.ok && result.reason === 'invalid' ? result.issues : [];
+  }
+
+  it('accepts a valid input, with only the fields the contract defines', () => {
+    const extra = { ...input, urgency: 'high', audience: { kind: 'org_admins', role: 'x' } };
+    expect(validateNotifyAudienceInput(extra, manifest)).toEqual({ ok: true, input });
+  });
+
+  it('refuses an unknown or missing audience kind', () => {
+    for (const audience of [{ kind: 'all_members' }, {}, 'org_admins', undefined]) {
+      expect(issuesFor({ audience })).toEqual(['audience.kind must be one of org_admins']);
+    }
+  });
+
+  it('refuses a missing orgId', () => {
+    expect(issuesFor({ orgId: undefined })).toEqual(['orgId must be a non-empty string']);
+  });
+
+  it('refuses a userId given alongside audience', () => {
+    expect(issuesFor({ userId: 'usr_1' })).toEqual([
+      'userId must be left out: notifyAudience() sends to the audience',
+    ]);
+  });
+
+  it('checks the other fields as validateNotifyInput does, and lists every issue', () => {
+    expect(issuesFor({ title: '', link: 'https://evil.example' })).toHaveLength(2);
+  });
+
+  it('answers unknown_category for a key the Manifest does not hold', () => {
+    expect(validateNotifyAudienceInput({ ...input, category: 'shift.swap' }, manifest)).toEqual({
+      ok: false,
+      reason: 'unknown_category',
+    });
+  });
+});
+
+describe('the notifyAudience() client', () => {
+  const input: NotifyAudienceInput<'shift.reminder'> = {
+    orgId: 'org_boone',
+    audience: { kind: 'org_admins' },
+    category: 'shift.reminder',
+    title: 'Station 1 screen is offline',
+    body: 'It last checked in at 06:12.',
+    link: '/stations/1',
+  };
+  const sent: NotifyAudienceRpcResult = {
+    ok: true,
+    recipients: [
+      { userId: 'usr_chief', result: { ok: true, id: 'ntf_1', channels: ['email'] } },
+      { userId: 'usr_lt', result: { ok: false, reason: 'muted' } },
+    ],
+  };
+
+  function fakeNotify(answers: NotifyAudienceRpcResult[]) {
+    return {
+      notifyAudience: vi.fn<(request: NotifyAudienceRequest) => Promise<NotifyAudienceRpcResult>>(
+        async () => answers.shift()!,
+      ),
+      register: vi.fn<(manifest: Manifest) => Promise<RegisterResult>>(async () => ({
+        ok: true,
+        hash: 'h',
+        active: [],
+        retired: [],
+      })),
+    };
+  }
+
+  it('sends the validated input with the Manifest hash, and returns the answer', async () => {
+    const binding = fakeNotify([sent]);
+    expect(await notifyAudience(binding, manifest, input)).toEqual(sent);
+    expect(binding.notifyAudience).toHaveBeenCalledExactlyOnceWith({
+      manifestHash: await manifestHash(manifest),
+      ...input,
+    });
+  });
+
+  it('returns unavailable unchanged', async () => {
+    const binding = fakeNotify([{ ok: false, reason: 'unavailable' }]);
+    expect(await notifyAudience(binding, manifest, input)).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+  });
+
+  it('makes no call for an invalid input', async () => {
+    const binding = fakeNotify([]);
+    const both = { ...input, userId: 'usr_1' } as typeof input;
+    expect(await notifyAudience(binding, manifest, both)).toMatchObject({ reason: 'invalid' });
+    expect(binding.notifyAudience).not.toHaveBeenCalled();
+  });
+
+  it('on manifest_required, registers the Manifest and retries once', async () => {
+    const binding = fakeNotify([{ ok: false, reason: 'manifest_required' }, sent]);
+    expect(await notifyAudience(binding, manifest, input)).toEqual(sent);
+    expect(binding.register).toHaveBeenCalledExactlyOnceWith(manifest);
+    expect(binding.notifyAudience).toHaveBeenCalledTimes(2);
   });
 });
 

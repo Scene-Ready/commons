@@ -137,6 +137,33 @@ The reasons, in the order Policy checks them:
 
 The Contact point comes from auth's `Directory` entrypoint, typed in `@scene-ready/commons/auth`: `contact(userId)` → `{ email, emailVerified, active } | null`, `isMember(userId, organizationId)` → `boolean`, `orgNames(organizationIds)` → the names of the orgs auth knows, by id, which title a Digest's sections, and `orgAdmins(organizationId)` → `{ memberCount, adminUserIds } | null`, an org's member count and its owners' and admins' user ids, for the SMS fair-use cap and its notice. A Contact point is verified and active.
 
+## Audiences
+
+`notifyAudience()` sends one Notification to every user in an **Audience**: a group named by the App and resolved to users by notifications (notifications#123, notifications ADR 0013). Its input is `notify()`'s with `audience` in place of `userId`:
+
+```ts
+await notifyAudience(env.NOTIFY, notifications, {
+  orgId,
+  audience: { kind: 'org_admins' },
+  category: 'station.offline',
+  title: 'Station 1 screen is offline',
+  body: 'It last checked in at 06:12.',
+  link: '/stations/1',
+});
+```
+
+| Kind         | Who                                                                                            |
+| ------------ | ---------------------------------------------------------------------------------------------- |
+| `org_admins` | The org's owners and admins, as auth's `Directory.orgAdmins()` names them (cached 15 minutes). |
+
+A kind is added only when an App needs one, and only for a group notifications can resolve from auth. An App's own groups (on shift, a crew, a station) stay the App's: it resolves them and calls `notify()` for each user. Any App bound to `NOTIFY` may address any `orgId`, as `notify()` may address any `userId`.
+
+`validateNotifyAudienceInput(input, manifest)` checks it in the client and on receipt: `audience.kind` must be a known kind, `userId` must be left out, and every other field follows [The input](#the-input). The handshake is `notify()`'s.
+
+Each user in the Audience gets their own Notification through Policy, as if the App had called `notify()` for them: their Preferences, Mutes and Requirements for `orgId`, quiet hours, the Digest, Suppression and Escalation, with their own Delivery log rows.
+
+The result is `{ ok: true, recipients: [{ userId, result }] }`, where `result` is what `notify()` would have answered for that user. A refusal for one user (`muted`, `suppressed`, `send_failed`, …) is still `ok`; a send that fails unexpectedly for one user is that user's `send_failed`. An org auth doesn't know, or one with no admins, is `ok` with `recipients: []`. Otherwise it is `{ ok: false, reason }`: `invalid` with `issues`, `unknown_category`, or `unavailable`, when the Audience couldn't be resolved (auth unreachable and nothing cached) and nothing was sent. Retry only on `ok: false`, so a retry never reaches anyone twice.
+
 ## How the email renders
 
 A Notification's email uses the design-system's `wrapSimpleMessage`:

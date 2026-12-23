@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defineNotifications, type EmailInput, notify } from '../src/notifications/index.js';
+import {
+  defineNotifications,
+  type EmailInput,
+  notify,
+  notifyAudience,
+} from '../src/notifications/index.js';
 import { createFakeNotify, notifyContract } from '../src/notifications/testing.js';
 
 notifyContract('createFakeNotify', async () => {
@@ -67,6 +72,60 @@ const invitation: EmailInput = {
 };
 
 describe('createFakeNotify', () => {
+  describe('notifyAudience', () => {
+    const offline = {
+      orgId: 'org_boone',
+      audience: { kind: 'org_admins' },
+      category: 'shift.open',
+      title: 'Station 1 screen is offline',
+      body: 'It last checked in at 06:12.',
+      link: '/stations/1',
+    } as const;
+
+    it('sends one Notification to each admin given to orgAdmins(), held as notify() holds', async () => {
+      const fake = createFakeNotify({ app: 'platform' })
+        .orgAdmins('org_boone', ['usr_chief', 'usr_lt'])
+        .hold('usr_lt', 'shift.open');
+      const result = await notifyAudience(fake, staffManifest, offline);
+
+      expect(result).toEqual({
+        ok: true,
+        recipients: [
+          {
+            userId: 'usr_chief',
+            result: { ok: true, id: expect.any(String), channels: ['email'] },
+          },
+          { userId: 'usr_lt', result: { ok: true, id: expect.any(String), channels: [] } },
+        ],
+      });
+      const { audience: _, ...fields } = offline;
+      expect(fake.notifications).toEqual([
+        { userId: 'usr_chief', ...fields },
+        { userId: 'usr_lt', ...fields },
+      ]);
+    });
+
+    it('answers no recipients for an org with no admins given', async () => {
+      const fake = createFakeNotify({ app: 'platform' });
+      expect(await notifyAudience(fake, staffManifest, offline)).toEqual({
+        ok: true,
+        recipients: [],
+      });
+      expect(fake.notifications).toEqual([]);
+    });
+
+    it('answers unavailable for an org given to adminsUnavailable(), and sends nothing', async () => {
+      const fake = createFakeNotify({ app: 'platform' })
+        .orgAdmins('org_boone', ['usr_chief'])
+        .adminsUnavailable('org_boone');
+      expect(await notifyAudience(fake, staffManifest, offline)).toEqual({
+        ok: false,
+        reason: 'unavailable',
+      });
+      expect(fake.notifications).toEqual([]);
+    });
+  });
+
   it('records each email it sends, with only the fields the contract defines', async () => {
     const notify = createFakeNotify({ app: 'platform' });
     const logo = {
