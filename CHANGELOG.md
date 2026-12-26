@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.57.0 — 2026-12-25
+
+- `pdf`: **every PDF's look changes**: `printCss` and `runningCss` now follow design-system's `BRANDING.md` §12 (commons#152). No API changes, but print your documents and compare before you deploy. Margins are 0.75in; H1 and H2 are Barlow 700 in Navy 700, at 20pt and 14pt; H3 is a 10pt uppercase Barlow Condensed label; body is 10.5/15pt. A `data-table` is 9/12pt with tabular figures, horizontal rules only and striped even rows; an app's own cell shading still wins, and `tr { background: none; }` turns the stripes off, for a table whose cells span rows or whose shading means something. New `callout`, `callout-warning` and `callout-label` classes. `runningCss` draws a rule under a running header. The stylesheets now use more of design-system's `:root` tokens (its tracking, navy and warning ones), so pass the whole block.
+
 ## 0.56.0 — 2026-12-25
 
 - `pdf`: new entry point, HTML to PDF with Cloudflare Browser Run, extracted from ScenarioPrep (commons#150). `printPdf(binding, html)` prints a self-contained document, Letter unless its `@page` says otherwise, with backgrounds, and answers the bytes. A failed print logs Browser Run's status and message and throws a `PrintError`, whose `message` is safe to show a user and whose `reason` is `rate_limited` for a 429 and `failed` for anything else. `printCss({ fontFaces, tokens })` is the base print stylesheet, over the app's own fonts and design-system tokens. `runningCss` is the running header and footer as `@page` margin boxes: the app's text, "Page X of Y", an optional `everyPageLine` at the foot of every page, and `skipFirstPage` for a cover. `cssString` escapes text for a CSS string inside a `<style>` element. Not breaking.
