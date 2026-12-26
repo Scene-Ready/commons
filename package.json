@@ -1,7 +1,7 @@
 {
   "name": "@scene-ready/commons",
-  "version": "0.55.0",
-  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract (sendEmail and notify) and a fake of it, OIDC sign-in and claims, product analytics, feedback, the geo binding types (geocoding, routing and street matching) and a fake of it, the conditions binding types, its alert events and weather glyphs, the auth Directory types and its contract suite, the shared theme cookie, the shared Biome configs.",
+  "version": "0.56.0",
+  "description": "Shared code for Scene Ready apps: cross-app references, the event standard and outbox, branded QR codes, the notifications contract (sendEmail and notify) and a fake of it, OIDC sign-in and claims, product analytics, feedback, the geo binding types (geocoding, routing and street matching) and a fake of it, the conditions binding types, its alert events and weather glyphs, the auth Directory types and its contract suite, the shared theme cookie, printing HTML to PDF and a fake of Browser Run, the shared Biome configs.",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -97,6 +97,14 @@
     "./theme": {
       "types": "./dist/theme/index.d.ts",
       "default": "./dist/theme/index.js"
+    },
+    "./pdf": {
+      "types": "./dist/pdf/index.d.ts",
+      "default": "./dist/pdf/index.js"
+    },
+    "./pdf/testing": {
+      "types": "./dist/pdf/testing.d.ts",
+      "default": "./dist/pdf/testing.js"
     },
     "./biome-manifest.json": "./biome-manifest.json",
     "./package.json": "./package.json"

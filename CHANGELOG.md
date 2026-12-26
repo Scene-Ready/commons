@@ -2,6 +2,11 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.56.0 — 2026-12-25
+
+- `pdf`: new entry point, HTML to PDF with Cloudflare Browser Run, extracted from ScenarioPrep (commons#150). `printPdf(binding, html)` prints a self-contained document, Letter unless its `@page` says otherwise, with backgrounds, and answers the bytes. A failed print logs Browser Run's status and message and throws a `PrintError`, whose `message` is safe to show a user and whose `reason` is `rate_limited` for a 429 and `failed` for anything else. `printCss({ fontFaces, tokens })` is the base print stylesheet, over the app's own fonts and design-system tokens. `runningCss` is the running header and footer as `@page` margin boxes: the app's text, "Page X of Y", an optional `everyPageLine` at the foot of every page, and `skipFirstPage` for a cover. `cssString` escapes text for a CSS string inside a `<style>` element. Not breaking.
+- `pdf/testing`: `createFakeBrowserRun`, a fake Browser Run binding that records the HTML it was given and fails on demand with `fail(status, message)`, until `recover()`.
+
 ## 0.55.0 — 2026-12-23
 
 - `notifications`: `notifyAudience(binding, manifest, input)`, one Notification to each user in an Audience, each under their own Preferences (notifications#123). Its input, `NotifyAudienceInput`, is `notify()`'s with `audience` in place of `userId`; `Audience` has one kind, `{ kind: 'org_admins' }` (listed in `AUDIENCE_KINDS`), an org's owners and admins as auth names them. `validateNotifyAudienceInput` checks it: an unknown kind, a missing `orgId` and a `userId` given alongside `audience` are `invalid`. The result, `NotifyAudienceResult`, is `{ ok: true, recipients: AudienceRecipient[] }`, each `{ userId, result }` with that user's `notify()` answer, or `invalid`, `unknown_category` or `unavailable`. `Notify` gains `notifyAudience` (new `NotifyAudienceRpc`, `NotifyAudienceRequest`, `NotifyAudienceRpcResult`): **Breaking** for code that implements `Notify` itself, such as notifications or a test double; an App that only types its binding changes nothing. notifications implements it next.

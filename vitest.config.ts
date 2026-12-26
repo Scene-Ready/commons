@@ -14,7 +14,7 @@ export default defineConfig({
         },
       },
       {
-        // The fake issuer, the Directory contract and the Geo contract run in apps' tests under workerd too; analytics/worker and feedback run in Workers.
+        // The fake issuer, the Directory contract and the Geo contract run in apps' tests under workerd too; analytics/worker, feedback and pdf run in Workers.
         plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-11-23' } })],
         test: {
           name: 'workerd',
@@ -24,6 +24,7 @@ export default defineConfig({
             'tests/geo-testing.test.ts',
             'tests/analytics-worker.test.ts',
             'tests/feedback.test.ts',
+            'tests/pdf.test.ts',
           ],
         },
       },

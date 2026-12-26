@@ -1,6 +1,6 @@
 # @scene-ready/commons
 
-Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding, apparatus routing and street matching over geo and a fake of it, weather, alerts and road closures over conditions, and the shared theme cookie. One package with an entry point per module, so each app imports only what it uses.
+Shared code for Scene Ready apps: cross-app references, the event standard and its outbox, branded QR codes, the notifications contract, OIDC sign-in with auth and the claims it issues, auth's `Directory` types and its contract suite, product analytics, sending feedback, geocoding, apparatus routing and street matching over geo and a fake of it, weather, alerts and road closures over conditions, the shared theme cookie, and printing HTML to PDF. One package with an entry point per module, so each app imports only what it uses.
 
 | Entry point                                  | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Runs in           |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
@@ -26,6 +26,8 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/auth`                  | auth's `Directory` entrypoint as a caller sees it, with the methods each caller may use: `NotificationsDirectory` (`contact`, `isMember`, `orgNames`, `orgAdmins`), `FeedbackDirectory` (`searchOrgs`, `orgMembers`, `orgTier`, `userByEmail`, `existing`), `RigPrepDirectory` (`orgProfile`), `PortalDirectory` (`routingClosures`, the Organization's closures routing avoids, `null` without `routing`, `RoutingClosure`, `RoutingClosureSource`), `M2mApiDirectory` (`mayReach`, for an App that serves an M2M API, home ADR 0009), `Directory` (all five), `Contact`, `OrgAdmins`, `OrgProfile`, `OrgSummary`, `OrgMember`, `DirectoryUser`, `OrgMembership`, `DirectoryIds`, `SEARCH_ORGS_LIMIT`, `EXISTING_IDS_LIMIT`, `ORG_NAMES_LIMIT`                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/auth/testing`          | For tests only: `directoryContract` (notifications' methods), `feedbackDirectoryContract` (feedback's), `rigPrepDirectoryContract` (rigprep's), `portalDirectoryContract` (portal's) and `m2mApiDirectoryContract` (`mayReach`), the `Directory` contract as Vitest suites that auth runs against its real entrypoint and apps run against their test doubles. Needs `vitest`                                                                                                                                                                                                                                                                                                                                                                                                | anywhere          |
 | `@scene-ready/commons/theme`                 | The `sr.theme` cookie (`light`, `dark`, none for System) shared by every app: `readThemePreference`, `themeCookie` and `themeAttribute` for the server, `themeHeadScript` to apply it before first paint, `setThemePreference`, `applyTheme`, `resolveTheme` and `onThemeChange` in the browser                                                                                                                                                                                                                                                                                                                                                        | anywhere          |
+| `@scene-ready/commons/pdf`                   | HTML to PDF with Cloudflare Browser Run: `printPdf(binding, html)` and the `PrintError` it throws; the print styling every document shares: `printCss` (page, headings, data tables), `runningCss` (running header and footer, Page X of Y, a line on every page) and `cssString`                                                                                                                                                                                                                                                                                                                                                                      | Workers only      |
+| `@scene-ready/commons/pdf/testing`           | For tests only: `createFakeBrowserRun`, a fake Browser Run binding that records the HTML it was given and can be made to fail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | anywhere          |
 | `@scene-ready/commons/configs/base`          | The shared Biome config every repo extends: the house style and the lint rules, all at `error`. `configs/react` adds the React rules. Not an import: a name in `biome.json` `extends`. Needs `@biomejs/biome` 2.6+                                                                                                                                                                                                                                                                                                                                                                                                                                     | Biome             |
 
 "anywhere" means Workers, Node and browsers.
@@ -479,6 +481,35 @@ if (closure.ok && !closure.value.endedAt) keep(closure.value.polygon); // ended:
 To catch up on closure events you missed or dropped, `roadClosures(orgId)` answers every open Road closure conditions sends the Organization's events for: those within 15 km of any live `roads` subscription of the Organization, whichever App registered it.
 
 The contract is conditions' [`docs/api.md`](https://github.com/Scene-Ready/conditions/blob/main/docs/api.md) and [`docs/events.md`](https://github.com/Scene-Ready/conditions/blob/main/docs/events.md).
+
+### Print a PDF
+
+Declare the Browser Run binding in each environment: `"browser": { "binding": "BROWSER" }`. Build one self-contained HTML document, with images and fonts inlined as `data:` URLs, and print it:
+
+```ts
+import { PrintError, printCss, printPdf, runningCss } from '@scene-ready/commons/pdf';
+
+const css =
+  printCss({ fontFaces, tokens }) + // your @font-face rules and design-system's :root block
+  REPORT_CSS + // your own rules, another @page size included
+  runningCss({
+    header: { left: incident.name, right: 'Incident Report' },
+    footer: { left: department.name, center: 'Prepared with Scene Ready' }, // Page X of Y is on the right
+    everyPageLine: marking, // on the first page too; blank prints nothing
+    skipFirstPage: true, // for a cover
+  });
+
+try {
+  const pdf = await printPdf(env.BROWSER, renderReport({ css, incident }));
+} catch (error) {
+  if (error instanceof PrintError && error.reason === 'rate_limited') retryLater();
+  else throw error; // a PrintError's message is safe to show; the cause is in the log
+}
+```
+
+`runningCss` escapes the text it is given. `printCss` doesn't: pass it your own CSS only, and put user text in a rule of your own with `cssString`. Give a table `class="data-table"` for the shared table style. A document with only a line on every page passes `runningCss({ everyPageLine, pageNumbers: false })`.
+
+In tests, pass `createFakeBrowserRun()` from `@scene-ready/commons/pdf/testing` as the binding, and read the HTML it was given from `printed`.
 
 ### Test against Geo
 
