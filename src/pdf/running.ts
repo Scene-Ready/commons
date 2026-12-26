@@ -35,8 +35,8 @@ const PAGE_NUMBER = '"Page " counter(page) " of " counter(pages)';
 
 /**
  * The running header and footer as `@page` margin boxes, which Chrome prints
- * on named pages too. Put it after `printCss` in the document's `<style>`,
- * whose `--font-sans` and `--text-secondary` it uses. "" when nothing prints.
+ * on named pages too, with a rule under the header. Put it after `printCss` in
+ * the document's `<style>`, whose tokens it uses. "" when nothing prints.
  */
 export function runningCss({
   header,
@@ -72,5 +72,9 @@ function cssLine(value: string | null | undefined): string | null {
 
 function marginBox(box: MarginBox, content: string): string {
   const align = box.slice(box.indexOf('-') + 1);
-  return `  @${box} { content: ${content}; font-family: var(--font-sans); font-size: 8pt; color: var(--text-secondary); text-align: ${align}; white-space: pre-line; }`;
+  // The left and right boxes meet, so their rules print as one across the page.
+  const rule = box.startsWith('top')
+    ? ' vertical-align: bottom; margin-bottom: 10pt; padding-bottom: 4pt; border-bottom: 0.5pt solid var(--gray-300);'
+    : '';
+  return `  @${box} { content: ${content}; font-family: var(--font-sans); font-size: 8pt; color: var(--text-secondary); text-align: ${align}; white-space: pre-line;${rule} }`;
 }

@@ -191,6 +191,13 @@ describe('runningCss', () => {
     });
   });
 
+  it('rules off a running header, not the footer, and not a first page left bare', () => {
+    const [all = '', first] = runningCss(scenarioPrep).split('@page :first');
+    const ruled = all.split('\n').filter((line) => line.includes('border-bottom'));
+    expect(ruled.map((line) => line.trim().split(' ')[0])).toEqual(['@top-left', '@top-right']);
+    expect(first).not.toContain('border-bottom');
+  });
+
   it('leaves out blank text', () => {
     expect(boxes(runningCss({ footer: { left: null, center: ' ' }, everyPageLine: '' }))).toEqual({
       all: { 'bottom-right': PAGE_X_OF_Y },
@@ -216,5 +223,12 @@ describe('printCss', () => {
     const order = [fontFaces, tokens, '@page {', 'var(--font-sans)'].map((s) => css.indexOf(s));
     expect(order).not.toContain(-1);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("stripes a data table's rows where an app's own row and cell shading wins", () => {
+    const css = printCss({ fontFaces: '', tokens: '' });
+    const striped = [...css.matchAll(/^(.*nth-child.*) \{/gm)].map((m) => m[1]);
+    // A row, so a shaded cell covers it; in `:where`, so any rule for the row beats it.
+    expect(striped).toEqual([':where(table.data-table tbody tr:nth-child(even))']);
   });
 });
