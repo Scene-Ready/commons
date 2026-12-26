@@ -55,6 +55,7 @@ describe('the import rule', () => {
     '../notifications/preferences-fake.js',
     '../notifications/preferences-contract.js',
     '../geo/testing.js',
+    '../pdf/testing.js',
     'posthog-js',
     'posthog-js/react',
   ])('refuses %s in a production file', (specifier) => {

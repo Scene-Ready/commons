@@ -28,9 +28,11 @@
                       "**/notifications/preferences-fake*",
                       "**/notifications/preferences-contract*",
                       "**/geo/testing",
-                      "**/geo/testing.*"
+                      "**/geo/testing.*",
+                      "**/pdf/testing",
+                      "**/pdf/testing.*"
                     ],
-                    "message": "oidc/testing, analytics/testing, auth/testing, notifications/testing and geo/testing are test-only."
+                    "message": "oidc/testing, analytics/testing, auth/testing, notifications/testing, geo/testing and pdf/testing are test-only."
                   },
                   {
                     "group": ["posthog-js", "posthog-js/*"],
