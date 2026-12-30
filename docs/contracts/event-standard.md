@@ -54,7 +54,7 @@ Each app documents the event types it owns in its own repo, beside its API. Ther
 
 ## Publishing
 
-Publishers call the Hub over a service binding (`EVENTS_HUB`), and every publisher keeps a **transactional outbox**. D1 apps use `@scene-ready/commons/outbox`, which implements these rules ([ADR-0006](../adr/0006-outbox-design.md)):
+Publishers call the Hub over a service binding (`EVENTS_HUB`), and every publisher keeps a **transactional outbox**. D1 apps use `@scene-ready/commons/outbox` and Durable Objects `@scene-ready/commons/outbox/do`, which implement these rules ([ADR-0006](../adr/0006-outbox-design.md), [ADR-0010](../adr/0010-the-durable-object-outbox-shares-the-d1-modules-rules.md)):
 
 1. Write the outbox row in the same D1 batch, or the same Durable Object transaction, as the change.
 2. Set the event `id` then, so every retry carries the same id.

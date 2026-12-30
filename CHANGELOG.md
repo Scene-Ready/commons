@@ -2,6 +2,10 @@
 
 Grouped by entry point. Versions follow semver across the whole package.
 
+## 0.59.0 — 2026-12-30
+
+- `outbox/do`: new entry point, the publisher's outbox for a Durable Object, on its own SQLite storage (commons#11). `writeToOutbox(sql, draft, { app })` writes the event inside the change's `transactionSync`; `sendPending`, `sweepOutbox`, `resendRejected`, `listRejected` and `listStuck` are the D1 module's, given `ctx.storage.sql`. `nextSweepAt(sql)` is when the object's alarm should next sweep, or null; the object sets its own alarm. The table is `outbox`'s: put `migrations/outbox/0001_outbox_event.sql` in the object's schema. Not breaking.
+
 ## 0.58.0 — 2026-12-29
 
 - `support`: new entry point, the one address users write to for help (commons#149). `SUPPORT_EMAIL` is `support@sceneready.app`; `supportMailto(subject?)` is a `mailto:` link to it, with the subject encoded. Use them in place of an address typed into the app.
