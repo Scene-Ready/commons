@@ -45,6 +45,19 @@ export default defineConfig({
           setupFiles: ['./tests/d1/setup.ts'],
         },
       },
+      {
+        // The Durable Object outbox on a real object's SQLite, in workerd.
+        plugins: [
+          cloudflareTest({
+            main: './tests/do/worker.ts',
+            miniflare: {
+              compatibilityDate: '2026-11-23',
+              durableObjects: { PUBLISHER: { className: 'Publisher', useSQLite: true } },
+            },
+          }),
+        ],
+        test: { name: 'do', include: ['tests/do/*.test.ts'] },
+      },
     ],
   },
 });

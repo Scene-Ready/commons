@@ -7,6 +7,7 @@ Shared code for Scene Ready apps: cross-app references, the event standard and i
 | `@scene-ready/commons/refs`                  | `sr:<app>:<type>:<id>` references: `parseRef`, `formatRef`, `isRef`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | anywhere          |
 | `@scene-ready/commons/events`                | The event envelope, `validateEvent`, `validateDraft`, `isTypePattern`, `newEventId`, `cursorAt`, `TEST_ORG_ID`, the Hub's interface (`EventsHub`), signed delivery (`verifyDelivery`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Workers, Node     |
 | `@scene-ready/commons/outbox`                | The publisher's transactional outbox on D1: `outboxStatements`, `sendPending`, `sweepOutbox`, `resendRejected`, `listRejected`, `listStuck`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Workers           |
+| `@scene-ready/commons/outbox/do`             | The same outbox for a Durable Object, on its own SQLite storage: `writeToOutbox`, `sendPending`, `sweepOutbox`, `nextSweepAt` for its alarm, `resendRejected`, `listRejected`, `listStuck`                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Workers           |
 | `@scene-ready/commons/qr`                    | Branded QR codes as data or a standalone SVG string (`brandedQrSvg`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | anywhere          |
 | `@scene-ready/commons/notifications`         | The notifications Worker as apps see it over `NOTIFY`: `sendEmail` (`Notify`, `EmailInput`, `SendResult`) and `validateEmailInput`; `notify()` under the user's Preferences, by the Categories in the App's Manifest (`defineNotifications`, `notify`, `register`, `validateManifest`, `validateNotifyInput`, `manifestHash`); `notifyAudience()`, one Notification to each user in an Audience such as an org's owners and admins (`Audience`, `notifyAudience`, `validateNotifyAudienceInput`); `setOperationalDay()`, for the Platform to tell notifications an org's Operational Day (`OperationalDay`, `validateOperationalDay`); Push subscriptions, a device's Web Push subscription (`pushPublicKey` on the binding, `registerPush`, `unregisterPush`, `validateRegisterPush`, `validateUnregisterPush`); `ack()`, an App's Acknowledgement that stops Escalation; the types of the `Preferences` entrypoint auth's settings screen calls (`Preferences`, `Settings`, `PushSubscriptionListing`, `PhoneSettings`), with the phone number and SMS consent checks auth and notifications share (`validatePhoneNumber`, `validateSmsConsent`). Standard: [`docs/contracts/notifications.md`](docs/contracts/notifications.md) | anywhere          |
 | `@scene-ready/commons/notifications/testing` | For tests only: `createFakeNotify`, a fake `NOTIFY` binding that validates as notifications does, records the emails and Notifications it accepted, and answers `suppressed` or `send_failed` for addresses you choose, keeps the last Operational Day set for each org and a Push subscription per endpoint, sends `notifyAudience` to the admins you name with `orgAdmins(orgId, userIds)` (or answers `unavailable` for an org given to `adminsUnavailable`), and binds a second App to the same store with `as(app)`; `notifyContract`, the `Notify` contract as a Vitest suite that notifications runs against its real entrypoint. `createFakePreferences` and `preferencesContract`, the same for the `Preferences` entrypoint auth's settings screens call; the fake texts verification codes you read with `verificationCode`, and keeps the SMS consent record auth passed. Needs `vitest`                                                                                                                  | anywhere          |
@@ -99,6 +100,28 @@ ctx.waitUntil(sweepOutbox(env.DB, env.EVENTS_HUB));
 Send only after `await env.DB.batch(...)` resolves, never in a `finally` or a `catch`: `sendPending` doesn't read the rows back, so it would publish an event whose change rolled back.
 
 None of these throws because of the Hub. A rejected event stays in `outbox_event` with `rejected_at` set (find them with `listRejected`); fix the cause, then delete the row or call `resendRejected(env.DB, id)` to have the next sweep send it. An event that stays unacknowledged is logged at error level from its eighth attempt (`STUCK_AFTER_ATTEMPTS`); alert on that line. `listStuck(env.DB)` lists the same rows for an admin view, so it and the log agree on the threshold.
+
+#### From a Durable Object
+
+When the change is in a Durable Object's SQLite storage, use `@scene-ready/commons/outbox/do` ([ADR-0010](docs/adr/0010-the-durable-object-outbox-shares-the-d1-modules-rules.md)). Put the same migration's `CREATE TABLE` and `CREATE INDEX` in the object's own schema, with `IF NOT EXISTS` if the object runs its schema on every start. The functions are the D1 module's, on `ctx.storage.sql`:
+
+```ts
+import { nextSweepAt, sendPending, sweepOutbox, writeToOutbox } from '@scene-ready/commons/outbox/do';
+
+// In the object, for the change. An invalid event throws, which rolls the change back.
+this.ctx.storage.transactionSync(() => {
+  closeTask(this.sql, taskId);
+  writeToOutbox(this.sql, event, { app: 'platform' });
+});
+await this.setNextAlarm();
+this.ctx.waitUntil(sendPending(this.sql, this.env.EVENTS_HUB, [event]));
+
+// In alarm(), then set the next one:
+await sweepOutbox(this.sql, this.env.EVENTS_HUB);
+await this.setNextAlarm();
+```
+
+A Durable Object has one alarm, so commons never sets it. `nextSweepAt(sql)` answers when the outbox next needs a sweep, in ms, or null when nothing waits: set the alarm for the earliest of that and the object's own reasons to wake, before you send and after each sweep.
 
 ### Product analytics
 
@@ -779,13 +802,13 @@ The configs are generated: `npm run build:biome` writes `biome/base.json` and `b
 
 A module belongs in commons when **two or more apps use it**, it holds **no app's domain logic**, and it holds **no state of its own** (a table it defines is the app's, in the app's database, migrated by the app; [ADR-0005](docs/adr/0005-modules-may-define-app-owned-tables.md); an in-memory cache of what it can fetch again is not state; [ADR-0008](docs/adr/0008-oidc-claim-types-in-commons-storage-in-apps.md)). Each app keeps its own bindings, secrets and configuration; nothing here reads an environment variable. Everything else stays in the app.
 
-Planned next, each behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`) and `outbox/do` (the outbox for Durable Objects).
+Planned next, behind its own entry point: `m2m` (API errors; client-credentials tokens are `oidc`'s `clientCredentialsToken`).
 
 ## Develop
 
 ```sh
 npm install
-npm test            # Vitest: Node, plus the fake issuer and the outbox on real D1 in workerd
+npm test            # Vitest: Node, plus the fake issuer and the outbox on real D1 and in a real Durable Object in workerd
 npm run typecheck   # tsc over src and tests; src also as Node resolves it (NodeNext)
 npm run lint        # biome check: lint, format and import order, with configs/react (biome.json); warnings fail
 npm run format      # biome format --write (format:check in CI); npx biome check --write . also sorts imports
